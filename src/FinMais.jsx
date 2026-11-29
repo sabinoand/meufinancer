@@ -4,11 +4,9 @@ import { supabase } from "./supabaseClient.js";
 import { Kpi, Modal, parseMoney, fmtData, hoje, diasEntre, addDias } from "./rhLib.jsx";
 import { mv, FORMAS, somar, plural } from "./finPriv.js";
 import { xlsx, csv, baixar, imprimir } from "./finExport.js";
-import { nomeCategoria, Repeticoes, calcularResultado } from "./FinCategorias.jsx";
+import { nomeCategoria, Repeticoes, calcularResultado, CampoCategoria } from "./FinCategorias.jsx";
 
 const nomeConta = (fin, id) => fin.contas.find(c => c.id === id)?.nome || "conta";
-const SelCategoria = ({ fin, tipo, value, onChange }) => <select value={value} onChange={e => onChange(e.target.value)}><option value="">Sem categoria</option>
-  {fin.grupos.filter(g => g.tipo === tipo).map(g => <optgroup key={g.id} label={g.nome}>{fin.categorias.filter(c => c.grupo_id === g.id).map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}</optgroup>)}</select>;
 
 // ---------- Movimentações: transferência entre contas e lançamento avulso ----------
 export function Movimentacoes({ fin }) {
@@ -84,7 +82,8 @@ export function Movimentacoes({ fin }) {
         <div className="g2"><label>Valor (R$)<input inputMode="decimal" value={av.valor} onChange={e => setAv({ ...av, valor: e.target.value })} /></label><label>Data<input type="date" value={av.data} onChange={e => setAv({ ...av, data: e.target.value })} /></label></div>
         <label>{av.tipo === "saida" ? "Saiu de qual conta?" : "Entrou em qual conta?"}<select value={av.conta} onChange={e => setAv({ ...av, conta: e.target.value })}>{ativas.map(c => <option key={c.id} value={c.id}>{c.nome} — saldo {mv(fin.saldo.get(c.id) || 0)}</option>)}</select></label>
         <div className="g2"><label>Forma<select value={av.forma} onChange={e => setAv({ ...av, forma: e.target.value })}><option value="">Não informada</option>{Object.entries(FORMAS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
-          <label>Categoria (opcional)<SelCategoria fin={fin} tipo={av.tipo === "saida" ? "pagar" : "receber"} value={av.cat} onChange={v => setAv({ ...av, cat: v })} /></label></div>
+          </div>
+        <CampoCategoria fin={fin} tipo={av.tipo === "saida" ? "pagar" : "receber"} value={av.cat} onChange={v => setAv({ ...av, cat: v })} />
       </Modal>}
     </div>
   );

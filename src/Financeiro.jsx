@@ -4,7 +4,7 @@ import { supabase } from "./supabaseClient.js";
 import { mv, definirOculto, lerOculto, gravarOculto } from "./finPriv.js";
 import { Estilos, Kpi, Pill, Modal, parseMoney, fmtData, hoje, diasEntre, addMeses, buscarTudo } from "./rhLib.jsx";
 import { tituloSecao } from "./secoes.js";
-import { Categorias, Resultado, Repeticoes, nomeCategoria } from "./FinCategorias.jsx";
+import { Categorias, Resultado, Repeticoes, CampoCategoria, nomeCategoria } from "./FinCategorias.jsx";
 import { Movimentacoes, Folha, Fluxo, Conciliar, Exportar } from "./FinMais.jsx";
 
 const TIPOS_CONTA = { banco: "Banco", caixa: "Dinheiro vivo (caixa)", cheque: "Cheques em mãos", poupanca: "Poupança / reserva", outro: "Outro" };
@@ -275,9 +275,7 @@ function Titulos({ fin, tipo, irPara }) {
           </div>
           <div className="muted" style={{ fontSize: 13 }}>Ao trocar a conta, o saldo das duas contas é corrigido.</div>
         </div>}
-        <label>Categoria (opcional){gruposT.length === 0 && <span className="muted"> — crie em “Categorias e grupos”</span>}
-          <select value={form.categoria_id} onChange={e => setForm({ ...form, categoria_id: e.target.value })}><option value="">Sem categoria</option>
-            {gruposT.map(g => <optgroup key={g.id} label={g.nome}>{fin.categorias.filter(c => c.grupo_id === g.id).map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}</optgroup>)}</select></label>
+        <CampoCategoria fin={fin} tipo={tipo} value={form.categoria_id} onChange={v => setForm({ ...form, categoria_id: v })} />
         <label>Observação (opcional)<input value={form.obs} onChange={e => setForm({ ...form, obs: e.target.value })} /></label>
       </Modal>}
 

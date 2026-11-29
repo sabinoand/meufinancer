@@ -19,6 +19,52 @@ export function nomeCategoria(fin, x) {
   return g ? `${g.nome} › ${c.nome}` : c.nome;
 }
 
+
+// Escolher a categoria e, se faltar, criar grupo/categoria ali mesmo sem sair do lançamento
+export function CampoCategoria({ fin, tipo, value, onChange }) {
+  const grupos = fin.grupos.filter(g => g.tipo === tipo);
+  const [novo, setNovo] = useState(null); const [erro, setErro] = useState(""); const [busy, setBusy] = useState(false);
+  const abrir = () => { setErro(""); setNovo({ grupo: grupos[0]?.id || "__novo", gnome: "", nome: "" }); };
+  async function criar() {
+    const nome = novo.nome.trim(), gn = novo.gnome.trim();
+    if (novo.grupo === "__novo" && !gn) return setErro("Dê um nome ao grupo."); if (!nome) return setErro("Dê um nome à categoria.");
+    setBusy(true); setErro("");
+    let gid = novo.grupo;
+    if (gid === "__novo") {
+      const ex = grupos.find(g => g.nome.toLowerCase() === gn.toLowerCase());
+      if (ex) gid = ex.id; else {
+        const { data, error } = await supabase.from("fin_grupos").insert({ empresa_id: fin.empresa_id, tipo, nome: gn }).select().single();
+        if (error) { setBusy(false); return setErro(error.message); } gid = data.id;
+      }
+    }
+    const exc = fin.categorias.find(c => c.grupo_id === gid && c.nome.toLowerCase() === nome.toLowerCase()); let cid = exc && exc.id;
+    if (!cid) {
+      const { data, error } = await supabase.from("fin_categorias").insert({ empresa_id: fin.empresa_id, grupo_id: gid, nome }).select().single();
+      if (error) { setBusy(false); return setErro(error.message); } cid = data.id;
+    }
+    await fin.recarregar(); setBusy(false); setNovo(null); onChange(cid);
+  }
+  const travaEnter = (e) => { if (e.key === "Enter") { e.preventDefault(); criar(); } };
+  return (
+    <div style={{ display: "grid", gap: 6 }}>
+      <label>Categoria (opcional)
+        <select value={value} onChange={e => e.target.value === "__nova" ? abrir() : onChange(e.target.value)}>
+          <option value="">Sem categoria</option>
+          {grupos.map(g => <optgroup key={g.id} label={g.nome}>{fin.categorias.filter(c => c.grupo_id === g.id).map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}</optgroup>)}
+          <option value="__nova">+ Criar nova categoria…</option>
+        </select></label>
+      {novo && <div style={{ border: "1px solid #dbe3f5", borderRadius: 10, padding: 10, display: "grid", gap: 8, background: "#f7f9ff" }}>
+        <b style={{ fontSize: 14 }}>Nova categoria</b>
+        <label>Em qual grupo?<select value={novo.grupo} onChange={e => setNovo({ ...novo, grupo: e.target.value })}>{grupos.map(g => <option key={g.id} value={g.id}>{g.nome}</option>)}<option value="__novo">+ Novo grupo…</option></select></label>
+        {novo.grupo === "__novo" && <label>Nome do novo grupo<input value={novo.gnome} maxLength={40} onChange={e => setNovo({ ...novo, gnome: e.target.value })} onKeyDown={travaEnter} placeholder="Ex.: Pessoal, Despesas fixas" autoFocus /></label>}
+        <label>Nome da categoria<input value={novo.nome} maxLength={40} onChange={e => setNovo({ ...novo, nome: e.target.value })} onKeyDown={travaEnter} placeholder="Ex.: Salários, Energia" autoFocus={novo.grupo !== "__novo"} /></label>
+        {erro && <div className="err">{erro}</div>}
+        <div className="row"><button type="button" className="btn sm primary" disabled={busy} onClick={criar}>{busy ? "Criando..." : "Criar e usar"}</button><button type="button" className="btn sm" onClick={() => setNovo(null)}>Cancelar</button></div>
+      </div>}
+    </div>
+  );
+}
+
 function Abas({ tipo, setTipo }) {
   return <div className="chips" style={{ marginBottom: 10 }}>{[["pagar", "Contas a pagar"], ["receber", "Contas a receber"]].map(([k, n]) => <button key={k} className={tipo === k ? "on" : ""} onClick={() => setTipo(k)}>{n}</button>)}</div>;
 }
@@ -231,7 +277,7 @@ export function Repeticoes({ fin, soFolha }) {
         {form.tipo === "pagar" && !soFolha && <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" checked={!!form.folha} onChange={e => setForm({ ...form, folha: e.target.checked })} style={{ width: 18, height: 18 }} /> É pagamento de funcionário (aparece em “Folha de pagamento”)</label>}
         <label>{form.tipo === "pagar" ? "Quem recebe (opcional)" : "Quem paga (opcional)"}<input value={form.pessoa} onChange={e => setForm({ ...form, pessoa: e.target.value })} /></label>
         <label>Valor de cada vez (R$)<input inputMode="decimal" value={form.valor} onChange={e => setForm({ ...form, valor: e.target.value })} /></label>
-        <label>Categoria (opcional)<select value={form.categoria_id} onChange={e => setForm({ ...form, categoria_id: e.target.value })}><option value="">Sem categoria</option>{gruposT.map(g => <optgroup key={g.id} label={g.nome}>{fin.categorias.filter(c => c.grupo_id === g.id).map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}</optgroup>)}</select></label>
+        <CampoCategoria fin={fin} tipo={form.tipo} value={form.categoria_id} onChange={v => setForm({ ...form, categoria_id: v })} />
         {!form.id ? <>
           <label>Quando se repete<select value={form.regra} onChange={e => setForm({ ...form, regra: e.target.value })}>{Object.entries(REGRAS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
           {form.regra === "dia_util" && <label>Qual dia útil do mês?<input type="number" min="1" max="23" value={form.n_util} onChange={e => setForm({ ...form, n_util: e.target.value })} /><span className="muted" style={{ fontSize: 13 }}>Conta de segunda a sábado, sem feriados nacionais. Ex.: 5 = 5º dia útil.</span></label>}

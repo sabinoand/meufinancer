@@ -17,8 +17,9 @@ import Avisos, { Sino, useAvisos } from "./Avisos.jsx";
 import { SECOES } from "./secoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.34.0";
+const VERSION = "0.34.1";
 const NOVIDADES = [
+  "Financeiro: dá para criar categoria (e grupo) na hora de lançar ou editar uma conta, sem sair da tela.",
   "Novo sino de Avisos no topo: novidades, andamento das solicitações de retirada e alertas de contas vencendo ou atrasadas.",
   "Financeiro: transferência entre contas e lançamento avulso (entrada/saída sem conta a pagar).",
   "Financeiro: Folha de pagamento (pagar vários de uma vez), fluxo de caixa projetado, conciliação com o extrato do banco (OFX/CSV) e exportação para Excel, CSV e PDF.",
