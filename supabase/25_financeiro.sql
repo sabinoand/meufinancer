@@ -137,3 +137,5 @@ revoke execute on function public.fin_baixar(uuid, uuid, date, numeric) from pub
 revoke execute on function public.fin_estornar(uuid) from public, anon;
 grant execute on function public.fin_baixar(uuid, uuid, date, numeric) to authenticated;
 grant execute on function public.fin_estornar(uuid) to authenticated;
+-- vencimento pode ficar em branco (conta sem data ainda)
+alter table public.fin_titulos alter column vencimento drop not null;

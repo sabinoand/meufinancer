@@ -104,6 +104,7 @@ function Proximos({ titulo, lista, tipo, irPara }) {
 function situacao(x, tipo) {
   const h = hoje();
   if (x.status === "pago") return { cls: "ok", txt: `${R[tipo].feito} em ${fmtData(x.data_baixa)}` };
+  if (!x.vencimento) return { cls: "sem", txt: "Sem data" };
   const d = diasEntre(h, x.vencimento);
   if (d < 0) return { cls: "falta", txt: `Vencida há ${plural(-d, "dia", "dias")}` };
   if (d === 0) return { cls: "amar", txt: "Vence hoje" };
@@ -124,29 +125,30 @@ function Titulos({ fin, tipo, irPara }) {
     let l = todas;
     if (filtro === "abertas") l = abertas; else if (filtro === "vencidas") l = abertas.filter(x => x.vencimento < h);
     else if (filtro === "7") l = abertas.filter(x => x.vencimento >= h && diasEntre(h, x.vencimento) <= 7);
-    else if (filtro === "mes") l = abertas.filter(x => x.vencimento.slice(0, 7) === mes); else if (filtro === "pagas") l = feitas;
+    else if (filtro === "mes") l = abertas.filter(x => (x.vencimento || "").slice(0, 7) === mes); else if (filtro === "pagas") l = feitas;
     const t = q.trim().toLowerCase();
     if (t) l = l.filter(x => [x.descricao, x.pessoa, x.categoria, x.observacao].some(s => (s || "").toLowerCase().includes(t)));
-    return l.slice().sort((a, b) => filtro === "pagas" ? b.data_baixa.localeCompare(a.data_baixa) : filtro === "todas" ? b.vencimento.localeCompare(a.vencimento) : a.vencimento.localeCompare(b.vencimento));
+    const V = (x) => x.vencimento || "9999-12-31";
+    return l.slice().sort((a, b) => filtro === "pagas" ? b.data_baixa.localeCompare(a.data_baixa) : filtro === "todas" ? V(b).localeCompare(V(a)) : V(a).localeCompare(V(b)));
   }, [todas, filtro, q]); // eslint-disable-line
   const categorias = useMemo(() => [...new Set(fin.titulos.map(x => x.categoria).filter(Boolean))], [fin.titulos]);
   const contasAtivas = fin.contas.filter(c => c.ativa);
 
   function novo() { setErro(""); setForm({ tipo, descricao: "", pessoa: "", valor: "", vencimento: h, categoria: "", obs: "", modo: "uma", qtd: "2" }); }
-  function editar(x) { setErro(""); setForm({ id: x.id, tipo, pago: x.status === "pago", descricao: x.descricao, pessoa: x.pessoa || "", valor: String(x.valor).replace(".", ","), vencimento: x.vencimento, categoria: x.categoria || "", obs: x.observacao || "", modo: "uma", qtd: "1" }); }
+  function editar(x) { setErro(""); setForm({ id: x.id, tipo, pago: x.status === "pago", descricao: x.descricao, pessoa: x.pessoa || "", valor: String(x.valor).replace(".", ","), vencimento: x.vencimento || "", categoria: x.categoria || "", obs: x.observacao || "", modo: "uma", qtd: "1" }); }
   async function salvar() {
     const valor = parseMoney(form.valor || ""); const n = form.modo === "uma" ? 1 : parseInt(form.qtd, 10);
     if (!form.descricao.trim()) return setErro("Informe a descrição."); if (!valor || valor <= 0) return setErro("Informe o valor.");
-    if (!form.vencimento) return setErro("Informe o vencimento."); if (!n || n < 1 || n > 120) return setErro("Quantidade de vezes inválida (1 a 120).");
+    if (!form.vencimento && n > 1) return setErro("Informe o primeiro vencimento."); if (!n || n < 1 || n > 120) return setErro("Quantidade de vezes inválida (1 a 120).");
     const base = { descricao: form.descricao.trim(), pessoa: form.pessoa.trim() || null, categoria: form.categoria.trim() || null, observacao: form.obs.trim() || null };
     setBusy(true); let error;
     if (form.id) {
-      ({ error } = await supabase.from("fin_titulos").update({ ...base, vencimento: form.vencimento, ...(form.pago ? {} : { valor }) }).eq("id", form.id));
+      ({ error } = await supabase.from("fin_titulos").update({ ...base, vencimento: form.vencimento || null, ...(form.pago ? {} : { valor }) }).eq("id", form.id));
     } else {
       const cent = Math.round(valor * 100), b = Math.floor(cent / n);
       const linhas = Array.from({ length: n }, (_, i) => ({
         ...base, empresa_id: fin.empresa_id, tipo, descricao: n > 1 ? `${base.descricao} (${i + 1}/${n})` : base.descricao,
-        valor: form.modo === "parcelado" ? (i === n - 1 ? cent - b * (n - 1) : b) / 100 : valor, vencimento: addMeses(form.vencimento, i),
+        valor: form.modo === "parcelado" ? (i === n - 1 ? cent - b * (n - 1) : b) / 100 : valor, vencimento: form.vencimento ? addMeses(form.vencimento, i) : null,
       }));
       ({ error } = await supabase.from("fin_titulos").insert(linhas));
     }
@@ -205,7 +207,7 @@ function Titulos({ fin, tipo, irPara }) {
         <div className="item" key={x.id}>
           <div style={{ minWidth: 190, flex: 1 }}>
             <b>{x.descricao}</b>
-            <div className="muted">Vence {fmtData(x.vencimento)}{x.pessoa ? ` · ${x.pessoa}` : ""}{x.categoria ? ` · ${x.categoria}` : ""}{x.observacao ? ` · ${x.observacao}` : ""}</div>
+            <div className="muted">{x.vencimento ? `Vence ${fmtData(x.vencimento)}` : "Sem data de vencimento"}{x.pessoa ? ` · ${x.pessoa}` : ""}{x.categoria ? ` · ${x.categoria}` : ""}{x.observacao ? ` · ${x.observacao}` : ""}</div>
             {x.status === "pago" && <div className="muted">{brl(x.valor_baixa)} {tipo === "pagar" ? "saíram de" : "entraram em"} {fin.contas.find(c => c.id === x.conta_id)?.nome || "conta"}{Number(x.valor_baixa) !== Number(x.valor) ? ` (valor da conta: ${brl(x.valor)})` : ""}</div>}
           </div>
           <div className="row" style={{ gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
@@ -223,7 +225,7 @@ function Titulos({ fin, tipo, irPara }) {
         <label>{T.pessoa}<input value={form.pessoa} onChange={e => setForm({ ...form, pessoa: e.target.value })} /></label>
         <div className="g2">
           <label>Valor (R$){form.pago && <span className="muted"> — desfaça a baixa para mudar</span>}<input inputMode="decimal" value={form.valor} disabled={form.pago} onChange={e => setForm({ ...form, valor: e.target.value })} /></label>
-          <label>{form.id || form.modo === "uma" ? "Vencimento" : "Primeiro vencimento"}<input type="date" value={form.vencimento} onChange={e => setForm({ ...form, vencimento: e.target.value })} /></label>
+          <label>{form.id || form.modo === "uma" ? "Vencimento (pode ficar em branco)" : "Primeiro vencimento"}<input type="date" value={form.vencimento} onChange={e => setForm({ ...form, vencimento: e.target.value })} /></label>
         </div>
         {!form.id && <div className="g2">
           <label>Como lançar<select value={form.modo} onChange={e => setForm({ ...form, modo: e.target.value })}><option value="uma">Uma vez só</option><option value="parcelado">Parcelado (divide o valor)</option><option value="mensal">Repete todo mês (mesmo valor)</option></select></label>
@@ -235,7 +237,7 @@ function Titulos({ fin, tipo, irPara }) {
       </Modal>}
 
       {baixa && <Modal titulo={`${T.acao}: ${baixa.x.descricao}`} onClose={() => setBaixa(null)} onSubmit={confirmarBaixa} erro={erro} busy={busy} salvar={`Confirmar ${tipo === "pagar" ? "pagamento" : "recebimento"}`}>
-        <div className="muted">Valor da conta: <b>{brl(baixa.x.valor)}</b> · vence {fmtData(baixa.x.vencimento)}</div>
+        <div className="muted">Valor da conta: <b>{brl(baixa.x.valor)}</b> {baixa.x.vencimento ? ` · vence ${fmtData(baixa.x.vencimento)}` : ""}</div>
         <label>{tipo === "pagar" ? "Saiu de qual conta?" : "Entrou em qual conta?"}
           <select value={baixa.conta_id} onChange={e => setBaixa({ ...baixa, conta_id: e.target.value })}>{contasAtivas.map(c => <option key={c.id} value={c.id}>{c.nome} — saldo {brl(fin.saldo.get(c.id) || 0)}</option>)}</select></label>
         <div className="g2">
