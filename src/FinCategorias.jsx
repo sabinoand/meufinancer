@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { Plus, Pencil, Trash2, Repeat, Pause, Play } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
-import { Kpi, Pill, Modal, brl, parseMoney, fmtData, hoje } from "./rhLib.jsx";
+import { mv, definirOculto, lerOculto, gravarOculto } from "./finPriv.js";
+import { Kpi, Pill, Modal, parseMoney, fmtData, hoje } from "./rhLib.jsx";
 
 const soma = (l, k = "valor") => l.reduce((s, x) => s + Number(x[k] || 0), 0);
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
@@ -96,7 +97,7 @@ export function Resultado({ fin }) {
   const barra = (v) => tot > 0 ? Math.max(2, Math.round(v / tot * 100)) : 0;
   const Linha = ({ nome, pago, aberto, fundo, ind }) => <div className="row" style={{ justifyContent: "space-between", padding: ind ? "5px 0 5px 18px" : "8px 0", borderTop: "1px solid #eef1f8", background: fundo, gap: 12 }}>
     <span style={{ flex: 1, minWidth: 0, fontWeight: ind ? 400 : 700 }}>{nome}{!ind && (pago + aberto) > 0 && <span className="muted" style={{ fontWeight: 400 }}> · {Math.round((pago + aberto) / tot * 100)}%</span>}</span>
-    <span style={{ width: 92, textAlign: "right" }}>{brl(pago)}</span><span style={{ width: 92, textAlign: "right", color: aberto ? "#a16207" : undefined }}>{brl(aberto)}</span>
+    <span style={{ width: 92, textAlign: "right" }}>{mv(pago)}</span><span style={{ width: 92, textAlign: "right", color: aberto ? "#a16207" : undefined }}>{mv(aberto)}</span>
   </div>;
   return (
     <div>
@@ -108,9 +109,9 @@ export function Resultado({ fin }) {
         <button className="btn sm" onClick={() => setMes(h.slice(0, 7))}>Este mês</button>
       </div>
       <div className="kpis">
-        <Kpi t={`${T.feito} no mês`} v={brl(linhas.totalPago)} s="pela data da baixa" c={tipo === "pagar" ? "" : "verd"} />
-        <Kpi t="Ainda em aberto" v={brl(linhas.totalAberto)} s="pelo vencimento no mês" c={linhas.totalAberto ? "amar" : ""} />
-        <Kpi t="Total do mês" v={brl(tot)} s="pago + em aberto" />
+        <Kpi t={`${T.feito} no mês`} v={mv(linhas.totalPago)} s="pela data da baixa" c={tipo === "pagar" ? "" : "verd"} />
+        <Kpi t="Ainda em aberto" v={mv(linhas.totalAberto)} s="pelo vencimento no mês" c={linhas.totalAberto ? "amar" : ""} />
+        <Kpi t="Total do mês" v={mv(tot)} s="pago + em aberto" />
       </div>
       {fin.grupos.filter(g => g.tipo === tipo).length === 0 && <div className="alerta"><span>Crie grupos e categorias para ver o resultado separado.</span></div>}
       <div style={{ overflowX: "auto" }}><div style={{ minWidth: 320 }}>
@@ -122,7 +123,7 @@ export function Resultado({ fin }) {
         </div>)}
         {linhas.temSem && <Linha nome="Sem categoria" pago={linhas.sem.pago} aberto={linhas.sem.aberto} />}
         {tot === 0 && <p className="muted">Nada lançado neste mês.</p>}
-        {tot > 0 && <div className="row" style={{ justifyContent: "space-between", borderTop: "2px solid #cbd5e1", paddingTop: 8, marginTop: 6, gap: 12 }}><b style={{ flex: 1 }}>Total</b><b style={{ width: 92, textAlign: "right" }}>{brl(linhas.totalPago)}</b><b style={{ width: 92, textAlign: "right" }}>{brl(linhas.totalAberto)}</b></div>}
+        {tot > 0 && <div className="row" style={{ justifyContent: "space-between", borderTop: "2px solid #cbd5e1", paddingTop: 8, marginTop: 6, gap: 12 }}><b style={{ flex: 1 }}>Total</b><b style={{ width: 92, textAlign: "right" }}>{mv(linhas.totalPago)}</b><b style={{ width: 92, textAlign: "right" }}>{mv(linhas.totalAberto)}</b></div>}
       </div></div>
     </div>
   );
@@ -178,7 +179,7 @@ export function Repeticoes({ fin }) {
             <div className="muted">{r.ativa ? (px.length ? `Próximas: ${px.slice(0, 3).map(x => fmtData(x.vencimento)).join(", ")}` : "Sem contas futuras lançadas") : "Pausada"}</div>
           </div>
           <div className="row" style={{ gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
-            <b style={{ fontSize: 16 }}>{brl(r.valor)}</b>{!r.ativa && <Pill cls="cinza">Pausada</Pill>}
+            <b style={{ fontSize: 16 }}>{mv(r.valor)}</b>{!r.ativa && <Pill cls="cinza">Pausada</Pill>}
             <button className="btn sm" aria-label={r.ativa ? "Pausar" : "Retomar"} onClick={() => alternar(r)}>{r.ativa ? <Pause size={14} /> : <Play size={14} />}</button>
             <button className="btn sm" aria-label="Editar" onClick={() => editar(r)}><Pencil size={14} /></button>
             <button className="btn sm" aria-label="Excluir" onClick={() => excluir(r)}><Trash2 size={14} /></button>

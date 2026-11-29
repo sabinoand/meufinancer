@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, Pencil, Trash2, FileText, Wallet, Landmark, PiggyBank, Banknote, ListOrdered } from "lucide-react";
+import { Eye, EyeOff, Plus, Pencil, Trash2, FileText, Wallet, Landmark, PiggyBank, Banknote, ListOrdered } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
-import { Estilos, Kpi, Pill, Modal, brl, parseMoney, fmtData, hoje, diasEntre, addMeses, buscarTudo } from "./rhLib.jsx";
+import { mv, definirOculto, lerOculto, gravarOculto } from "./finPriv.js";
+import { Estilos, Kpi, Pill, Modal, parseMoney, fmtData, hoje, diasEntre, addMeses, buscarTudo } from "./rhLib.jsx";
 import { tituloSecao } from "./secoes.js";
 import { Categorias, Resultado, Repeticoes, nomeCategoria } from "./FinCategorias.jsx";
 
@@ -38,12 +39,16 @@ function useFin(perfil) {
 export default function Financeiro({ perfil, secao, irPara }) {
   const fin = useFin(perfil);
   const sec = secao || "visao";
+  const [oculto, setOculto] = useState(lerOculto); definirOculto(oculto);
   if (!fin.carregado) return <div className="card"><Estilos /><span className="muted">{fin.erro ? "" : "Carregando..."}</span>{fin.erro && <div className="err">{fin.erro}</div>}</div>;
   const p = { fin, irPara };
   return (
     <div className="card">
       <Estilos />
-      <h1 style={{ marginBottom: 14 }}>{tituloSecao("financeiro", sec)}</h1>
+      <div className="row" style={{ justifyContent: "space-between", marginBottom: 14 }}>
+        <h1 style={{ margin: 0 }}>{tituloSecao("financeiro", sec)}</h1>
+        <button className="btn sm" aria-pressed={oculto} aria-label={oculto ? "Mostrar valores" : "Ocultar valores"} title={oculto ? "Mostrar valores" : "Ocultar valores"} onClick={() => { gravarOculto(!oculto); setOculto(!oculto); }}>{oculto ? <EyeOff size={16} /> : <Eye size={16} />} {oculto ? "Mostrar valores" : "Ocultar valores"}</button>
+      </div>
       {sec === "visao" && <Visao {...p} />}
       {(sec === "pagar" || sec === "receber") && <Titulos key={sec} {...p} tipo={sec} />}
       {sec === "contas" && <Contas {...p} />}
@@ -69,7 +74,7 @@ function Visao({ fin, irPara }) {
     <div>
       {fin.contas.length === 0 && <div className="alerta"><span>Comece cadastrando onde está o seu dinheiro (banco, caixa, poupança...).</span><button className="btn sm primary" onClick={() => irPara && irPara("contas")}>Cadastrar conta</button></div>}
       <div className="kpis" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))" }}>
-        <Kpi t="Saldo total" v={brl(total)} s={mostradas.length ? `somando ${plural(mostradas.length, "conta", "contas")}` : "nenhuma conta ainda"} c={total < 0 ? "verm" : "verd"} />
+        <Kpi t="Saldo total" v={mv(total)} s={mostradas.length ? `somando ${plural(mostradas.length, "conta", "contas")}` : "nenhuma conta ainda"} c={total < 0 ? "verm" : "verd"} />
       </div>
       {mostradas.length > 0 && <>
         <h3 style={{ margin: "4px 0 8px", fontSize: 15 }}>Saldo de cada conta</h3>
@@ -77,16 +82,16 @@ function Visao({ fin, irPara }) {
           {mostradas.map(c => { const s = fin.saldo.get(c.id) || 0; const I = ICONE[c.tipo] || Wallet; return (
             <div key={c.id} className={"kpi " + (s < 0 ? "verm" : "")} style={{ cursor: "pointer" }} onClick={() => irPara && irPara("contas")}>
               <div className="t" style={{ display: "flex", alignItems: "center", gap: 6 }}><I size={14} /> {c.nome}{!c.ativa && " (inativa)"}</div>
-              <div className="v">{brl(s)}</div><div className="s">{TIPOS_CONTA[c.tipo]}</div>
+              <div className="v">{mv(s)}</div><div className="s">{TIPOS_CONTA[c.tipo]}</div>
             </div>); })}
         </div></>}
       <h3 style={{ margin: "14px 0 8px", fontSize: 15 }}>O que vem pela frente</h3>
       <div className="kpis">
-        <Kpi t="A pagar (em aberto)" v={brl(soma(pagar))} s={plural(pagar.length, "conta", "contas")} />
-        <Kpi t="Vencidas a pagar" v={brl(soma(venc(pagar)))} s={plural(venc(pagar).length, "conta", "contas")} c={venc(pagar).length ? "verm" : ""} />
-        <Kpi t="A receber (em aberto)" v={brl(soma(receber))} s={plural(receber.length, "conta", "contas")} />
-        <Kpi t="Atrasadas a receber" v={brl(soma(venc(receber)))} s={plural(venc(receber).length, "conta", "contas")} c={venc(receber).length ? "amar" : ""} />
-        <Kpi t="Saldo previsto" v={brl(previsto)} s="saldo + a receber − a pagar" c={previsto < 0 ? "verm" : ""} />
+        <Kpi t="A pagar (em aberto)" v={mv(soma(pagar))} s={plural(pagar.length, "conta", "contas")} />
+        <Kpi t="Vencidas a pagar" v={mv(soma(venc(pagar)))} s={plural(venc(pagar).length, "conta", "contas")} c={venc(pagar).length ? "verm" : ""} />
+        <Kpi t="A receber (em aberto)" v={mv(soma(receber))} s={plural(receber.length, "conta", "contas")} />
+        <Kpi t="Atrasadas a receber" v={mv(soma(venc(receber)))} s={plural(venc(receber).length, "conta", "contas")} c={venc(receber).length ? "amar" : ""} />
+        <Kpi t="Saldo previsto" v={mv(previsto)} s="saldo + a receber − a pagar" c={previsto < 0 ? "verm" : ""} />
       </div>
       <div className="g2" style={{ alignItems: "start" }}>
         <Proximos titulo="Para pagar nos próximos 7 dias" lista={prox(pagar, 7)} tipo="pagar" irPara={irPara} />
@@ -102,7 +107,7 @@ function Proximos({ titulo, lista, tipo, irPara }) {
       <h3 style={{ margin: "6px 0 8px", fontSize: 15 }}>{titulo}</h3>
       {lista.length === 0 ? <p className="muted">Nada nos próximos 7 dias.</p> : lista.slice(0, 6).map(x => (
         <div className="item" key={x.id} style={{ marginBottom: 6 }}>
-          <div><b>{x.descricao}</b><div className="muted">{x.vencimento === h ? "hoje" : fmtData(x.vencimento)}{x.pessoa ? ` · ${x.pessoa}` : ""}</div></div><b>{brl(x.valor)}</b>
+          <div><b>{x.descricao}</b><div className="muted">{x.vencimento === h ? "hoje" : fmtData(x.vencimento)}{x.pessoa ? ` · ${x.pessoa}` : ""}</div></div><b>{mv(x.valor)}</b>
         </div>))}
       {lista.length > 6 && <button className="btn sm" onClick={() => irPara && irPara(tipo)}>Ver todas ({lista.length})</button>}
     </div>
@@ -185,33 +190,33 @@ function Titulos({ fin, tipo, irPara }) {
     const { error } = await supabase.rpc("fin_baixar", { p_titulo: baixa.x.id, p_conta: baixa.conta_id, p_data: baixa.data, p_valor: v, p_forma: baixa.forma });
     setBusy(false); if (error) return setErro(error.message);
     const c = fin.contas.find(c => c.id === baixa.conta_id);
-    setBaixa(null); setMsg(`${tipo === "pagar" ? "Pagamento" : "Recebimento"} de ${brl(v)} registrado em ${c ? c.nome : "conta"}. O saldo já foi atualizado.`); fin.recarregar();
+    setBaixa(null); setMsg(`${tipo === "pagar" ? "Pagamento" : "Recebimento"} de ${mv(v)} registrado em ${c ? c.nome : "conta"}. O saldo já foi atualizado.`); fin.recarregar();
   }
   async function estornar(x) {
     const c = fin.contas.find(c => c.id === x.conta_id);
-    if (!confirm(`Desfazer a baixa de "${x.descricao}"? ${brl(x.valor_baixa)} ${tipo === "pagar" ? "voltam para" : "saem de"} ${c ? c.nome : "a conta"} e a conta volta para "em aberto".`)) return;
+    if (!confirm(`Desfazer a baixa de "${x.descricao}"? ${mv(x.valor_baixa)} ${tipo === "pagar" ? "voltam para" : "saem de"} ${c ? c.nome : "a conta"} e a conta volta para "em aberto".`)) return;
     const { error } = await supabase.rpc("fin_estornar", { p_titulo: x.id });
     if (error) return setMsg(error.message); setMsg("Baixa desfeita. O saldo foi corrigido."); fin.recarregar();
   }
   async function excluir(x) {
-    if (!confirm(`Excluir "${x.descricao}" (${brl(x.valor)})?`)) return;
+    if (!confirm(`Excluir "${x.descricao}" (${mv(x.valor)})?`)) return;
     const { error } = await supabase.from("fin_titulos").delete().eq("id", x.id);
     if (error) return setMsg(error.message); setMsg("Conta excluída."); fin.recarregar();
   }
 
   const venc = abertas.filter(x => x.vencimento < h), prox7 = abertas.filter(x => x.vencimento >= h && diasEntre(h, x.vencimento) <= 7);
   const vForm = parseMoney(form?.valor || ""); const nForm = form && form.modo !== "uma" ? parseInt(form.qtd, 10) : 0;
-  const previa = form && !form.id && nForm > 1 && vForm > 0 ? (form.modo === "parcelado" ? (() => { const c = Math.round(vForm * 100), b = Math.floor(c / nForm), u = c - b * (nForm - 1); return u === b ? `${nForm}× de ${brl(b / 100)}` : `${nForm - 1}× de ${brl(b / 100)} + 1× de ${brl(u / 100)}`; })() : `${nForm}× de ${brl(vForm)}, um por mês`) + `, a partir de ${fmtData(form.vencimento)}.` : "";
+  const previa = form && !form.id && nForm > 1 && vForm > 0 ? (form.modo === "parcelado" ? (() => { const c = Math.round(vForm * 100), b = Math.floor(c / nForm), u = c - b * (nForm - 1); return u === b ? `${nForm}× de ${mv(b / 100)}` : `${nForm - 1}× de ${mv(b / 100)} + 1× de ${mv(u / 100)}`; })() : `${nForm}× de ${mv(vForm)}, um por mês`) + `, a partir de ${fmtData(form.vencimento)}.` : "";
   const cb = baixa && fin.contas.find(c => c.id === baixa.conta_id); const vb = baixa ? parseMoney(baixa.valor || "") || 0 : 0;
   const saldoApos = cb ? (fin.saldo.get(cb.id) || 0) + (tipo === "pagar" ? -vb : vb) : 0;
 
   return (
     <div>
       <div className="kpis">
-        <Kpi t={`${T.titulo.replace("Contas ", "")} em aberto`.replace(/^./, c => c.toUpperCase())} v={brl(soma(abertas))} s={plural(abertas.length, "conta", "contas")} />
-        <Kpi t="Vencidas" v={brl(soma(venc))} s={plural(venc.length, "conta", "contas")} c={venc.length ? (tipo === "pagar" ? "verm" : "amar") : ""} />
-        <Kpi t="Próximos 7 dias" v={brl(soma(prox7))} s={plural(prox7.length, "conta", "contas")} />
-        <Kpi t={`${T.feitoPl} neste mês`} v={brl(kpiMes)} c="verd" />
+        <Kpi t={`${T.titulo.replace("Contas ", "")} em aberto`.replace(/^./, c => c.toUpperCase())} v={mv(soma(abertas))} s={plural(abertas.length, "conta", "contas")} />
+        <Kpi t="Vencidas" v={mv(soma(venc))} s={plural(venc.length, "conta", "contas")} c={venc.length ? (tipo === "pagar" ? "verm" : "amar") : ""} />
+        <Kpi t="Próximos 7 dias" v={mv(soma(prox7))} s={plural(prox7.length, "conta", "contas")} />
+        <Kpi t={`${T.feitoPl} neste mês`} v={mv(kpiMes)} c="verd" />
       </div>
       {msg && <div className="alerta" role="status" style={{ borderColor: "#16a34a", background: "#f0fdf4" }}><span>{msg}</span><button className="btn sm" onClick={() => setMsg("")}>Ok</button></div>}
       <div className="row" style={{ marginBottom: 10, flexWrap: "wrap" }}>
@@ -229,17 +234,17 @@ function Titulos({ fin, tipo, irPara }) {
           <div style={{ minWidth: 190, flex: 1 }}>
             <b>{x.descricao}</b>
             <div className="muted">{x.vencimento ? `Vence ${fmtData(x.vencimento)}` : "Sem data de vencimento"}{x.pessoa ? ` · ${x.pessoa}` : ""}{nomeCat(x) ? ` · ${nomeCat(x)}` : ""}{x.recorrencia_id ? " · repete" : ""}{x.observacao ? ` · ${x.observacao}` : ""}</div>
-            {x.status === "pago" && <div className="muted">{brl(x.valor_baixa)} {tipo === "pagar" ? "saíram de" : "entraram em"} {fin.contas.find(c => c.id === x.conta_id)?.nome || "conta"}{x.forma ? ` · ${FORMAS[x.forma]}` : ""}{Number(x.valor_baixa) !== Number(x.valor) ? ` (valor da conta: ${brl(x.valor)})` : ""}</div>}
+            {x.status === "pago" && <div className="muted">{mv(x.valor_baixa)} {tipo === "pagar" ? "saíram de" : "entraram em"} {fin.contas.find(c => c.id === x.conta_id)?.nome || "conta"}{x.forma ? ` · ${FORMAS[x.forma]}` : ""}{Number(x.valor_baixa) !== Number(x.valor) ? ` (valor da conta: ${mv(x.valor)})` : ""}</div>}
           </div>
           <div className="row" style={{ gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
-            <b style={{ fontSize: 16 }}>{brl(x.status === "pago" ? x.valor_baixa : x.valor)}</b>
+            <b style={{ fontSize: 16 }}>{mv(x.status === "pago" ? x.valor_baixa : x.valor)}</b>
             <Pill cls={s.cls}>{s.txt}</Pill>
             {x.status === "aberto" ? <button className="btn sm primary" onClick={() => abrirBaixa(x)}>{T.acao}</button> : <button className="btn sm" onClick={() => estornar(x)}>Desfazer baixa</button>}
             <button className="btn sm" aria-label="Editar" onClick={() => editar(x)}><Pencil size={14} /></button>
             {x.status === "aberto" && <button className="btn sm" aria-label="Excluir" onClick={() => excluir(x)}><Trash2 size={14} /></button>}
           </div>
         </div>); })}
-      {lista.length > 0 && <p className="muted" style={{ textAlign: "right" }}>{plural(lista.length, "conta", "contas")} · total {brl(soma(lista, filtro === "pagas" ? "valor_baixa" : "valor"))}</p>}
+      {lista.length > 0 && <p className="muted" style={{ textAlign: "right" }}>{plural(lista.length, "conta", "contas")} · total {mv(soma(lista, filtro === "pagas" ? "valor_baixa" : "valor"))}</p>}
 
       {form && <Modal titulo={form.id ? "Editar conta" : T.novo} onClose={() => setForm(null)} onSubmit={salvar} erro={erro} busy={busy}>
         <label>Descrição<input value={form.descricao} onChange={e => setForm({ ...form, descricao: e.target.value })} placeholder={tipo === "pagar" ? "Ex.: Energia, aluguel, tecido..." : "Ex.: Pedido 123, serviço..."} autoFocus /></label>
@@ -255,7 +260,7 @@ function Titulos({ fin, tipo, irPara }) {
         {previa && <div style={{ background: "#f7f9ff", borderRadius: 8, padding: 10, fontSize: 14 }}>{previa}</div>}
         {form.pago && <div style={{ border: "1px solid #dbe3f5", borderRadius: 10, padding: 10, display: "grid", gap: 8, background: "#f7f9ff" }}>
           <b style={{ fontSize: 14 }}>{tipo === "pagar" ? "De qual conta saiu o dinheiro" : "Para qual conta foi o dinheiro"}</b>
-          <label>Conta<select value={form.conta_id} onChange={e => setForm({ ...form, conta_id: e.target.value })}>{fin.contas.filter(c => c.ativa || c.id === form.conta_id).map(c => <option key={c.id} value={c.id}>{c.nome} — saldo {brl(fin.saldo.get(c.id) || 0)}</option>)}</select></label>
+          <label>Conta<select value={form.conta_id} onChange={e => setForm({ ...form, conta_id: e.target.value })}>{fin.contas.filter(c => c.ativa || c.id === form.conta_id).map(c => <option key={c.id} value={c.id}>{c.nome} — saldo {mv(fin.saldo.get(c.id) || 0)}</option>)}</select></label>
           <label>{tipo === "pagar" ? "Como foi pago?" : "Como foi recebido?"}<select value={form.forma} onChange={e => setForm({ ...form, forma: e.target.value })}><option value="">Não informado</option>{Object.entries(FORMAS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
           <div className="g2">
             <label>{tipo === "pagar" ? "Valor pago (R$)" : "Valor recebido (R$)"}<input inputMode="decimal" value={form.valor_baixa} onChange={e => setForm({ ...form, valor_baixa: e.target.value })} /></label>
@@ -270,19 +275,19 @@ function Titulos({ fin, tipo, irPara }) {
       </Modal>}
 
       {baixa && <Modal titulo={`${T.acao}: ${baixa.x.descricao}`} onClose={() => setBaixa(null)} onSubmit={confirmarBaixa} erro={erro} busy={busy} salvar={`Confirmar ${tipo === "pagar" ? "pagamento" : "recebimento"}`}>
-        <div className="muted">Valor da conta: <b>{brl(baixa.x.valor)}</b> {baixa.x.vencimento ? ` · vence ${fmtData(baixa.x.vencimento)}` : ""}</div>
+        <div className="muted">Valor da conta: <b>{mv(baixa.x.valor)}</b> {baixa.x.vencimento ? ` · vence ${fmtData(baixa.x.vencimento)}` : ""}</div>
         <label>{tipo === "pagar" ? "Como foi pago?" : "Como foi recebido?"}
           <select value={baixa.forma} onChange={e => { const f = e.target.value; const sug = f === "dinheiro" ? contasAtivas.find(c => c.tipo === "caixa") : f === "cheque" && tipo === "receber" ? contasAtivas.find(c => c.tipo === "cheque") : null; setBaixa({ ...baixa, forma: f, conta_id: sug ? sug.id : baixa.conta_id }); }}>
             {Object.entries(FORMAS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
         <label>{tipo === "pagar" ? "Saiu de qual conta?" : "Entrou em qual conta?"}
-          <select value={baixa.conta_id} onChange={e => setBaixa({ ...baixa, conta_id: e.target.value })}>{contasAtivas.map(c => <option key={c.id} value={c.id}>{c.nome} — saldo {brl(fin.saldo.get(c.id) || 0)}</option>)}</select></label>
+          <select value={baixa.conta_id} onChange={e => setBaixa({ ...baixa, conta_id: e.target.value })}>{contasAtivas.map(c => <option key={c.id} value={c.id}>{c.nome} — saldo {mv(fin.saldo.get(c.id) || 0)}</option>)}</select></label>
         <div className="g2">
           <label>{tipo === "pagar" ? "Valor pago (R$)" : "Valor recebido (R$)"}<input inputMode="decimal" value={baixa.valor} onChange={e => setBaixa({ ...baixa, valor: e.target.value })} autoFocus /></label>
           <label>Data<input type="date" value={baixa.data} onChange={e => setBaixa({ ...baixa, data: e.target.value })} /></label>
         </div>
         {vb > 0 && cb && <div style={{ background: saldoApos < 0 ? "#fef2f2" : "#f7f9ff", borderRadius: 8, padding: 10, fontSize: 14 }}>
-          Saldo de <b>{cb.nome}</b>: {brl(fin.saldo.get(cb.id) || 0)} → <b>{brl(saldoApos)}</b>{saldoApos < 0 && " (ficará negativo)"}
-          {vb !== Number(baixa.x.valor) && <div className="muted">Valor diferente do da conta ({brl(baixa.x.valor)}): juros ou desconto ficam registrados no valor pago.</div>}
+          Saldo de <b>{cb.nome}</b>: {mv(fin.saldo.get(cb.id) || 0)} → <b>{mv(saldoApos)}</b>{saldoApos < 0 && " (ficará negativo)"}
+          {vb !== Number(baixa.x.valor) && <div className="muted">Valor diferente do da conta ({mv(baixa.x.valor)}): juros ou desconto ficam registrados no valor pago.</div>}
         </div>}
       </Modal>}
     </div>
@@ -319,7 +324,7 @@ function Contas({ fin }) {
   }
   return (
     <div>
-      <div className="kpis" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))" }}><Kpi t="Saldo total" v={brl(total)} s={`${plural(fin.contas.length, "conta", "contas")}`} c={total < 0 ? "verm" : "verd"} /></div>
+      <div className="kpis" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))" }}><Kpi t="Saldo total" v={mv(total)} s={`${plural(fin.contas.length, "conta", "contas")}`} c={total < 0 ? "verm" : "verd"} /></div>
       {msg && <div className="alerta" role="status" style={{ borderColor: "#16a34a", background: "#f0fdf4" }}><span>{msg}</span><button className="btn sm" onClick={() => setMsg("")}>Ok</button></div>}
       <div className="row" style={{ marginBottom: 10 }}><button className="btn primary" onClick={nova}><Plus size={14} /> Nova conta</button></div>
       <p className="muted" style={{ marginTop: 0 }}>Cada conta é um lugar onde você guarda dinheiro (banco, caixa da empresa, poupança...). O saldo muda sozinho quando você dá baixa numa conta a pagar ou a receber.</p>
@@ -327,9 +332,9 @@ function Contas({ fin }) {
       {fin.contas.map(c => { const s = fin.saldo.get(c.id) || 0; const I = ICONE[c.tipo] || Wallet; return (
         <div className="item" key={c.id} style={{ opacity: c.ativa ? 1 : 0.6 }}>
           <div style={{ minWidth: 180, flex: 1 }}><b style={{ display: "flex", alignItems: "center", gap: 6 }}><I size={16} /> {c.nome}</b>
-            <div className="muted">{TIPOS_CONTA[c.tipo]}{!c.ativa ? " · inativa" : ""} · saldo inicial {brl(c.saldo_inicial)}{c.observacao ? ` · ${c.observacao}` : ""}</div></div>
+            <div className="muted">{TIPOS_CONTA[c.tipo]}{!c.ativa ? " · inativa" : ""} · saldo inicial {mv(c.saldo_inicial)}{c.observacao ? ` · ${c.observacao}` : ""}</div></div>
           <div className="row" style={{ gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
-            <b style={{ fontSize: 18, color: s < 0 ? "#b42318" : "#14213d" }}>{brl(s)}</b>
+            <b style={{ fontSize: 18, color: s < 0 ? "#b42318" : "#14213d" }}>{mv(s)}</b>
             <button className="btn sm" onClick={() => abrirExtrato(c)}><ListOrdered size={14} /> Extrato</button>
             <button className="btn sm" aria-label="Editar" onClick={() => editar(c)}><Pencil size={14} /></button>
             <button className="btn sm" aria-label="Excluir" onClick={() => excluir(c)}><Trash2 size={14} /></button>
@@ -350,10 +355,10 @@ function Contas({ fin }) {
       {ext && <Modal titulo={`Extrato — ${ext.c.nome}`} onClose={() => setExt(null)}>
         {ext.erro && <div className="err">{ext.erro}</div>}
         {!ext.mov ? <span className="muted">Carregando...</span> : <>
-          <div className="muted">Saldo atual: <b>{brl(fin.saldo.get(ext.c.id) || 0)}</b> · saldo inicial {brl(ext.c.saldo_inicial)}</div>
+          <div className="muted">Saldo atual: <b>{mv(fin.saldo.get(ext.c.id) || 0)}</b> · saldo inicial {mv(ext.c.saldo_inicial)}</div>
           {ext.mov.length === 0 ? <p className="muted">Nenhuma movimentação ainda.</p> :
             <div style={{ overflowX: "auto" }}><table><thead><tr><th>Data</th><th>Descrição</th><th style={{ textAlign: "right" }}>Valor</th></tr></thead>
-              <tbody>{ext.mov.map(m => <tr key={m.id}><td>{fmtData(m.data)}</td><td>{m.descricao}{m.forma && <span className="muted"> · {FORMAS[m.forma]}</span>}</td><td style={{ textAlign: "right", color: m.tipo === "entrada" ? "#166534" : "#b42318" }}>{m.tipo === "entrada" ? "+" : "−"}{brl(m.valor)}</td></tr>)}</tbody></table></div>}
+              <tbody>{ext.mov.map(m => <tr key={m.id}><td>{fmtData(m.data)}</td><td>{m.descricao}{m.forma && <span className="muted"> · {FORMAS[m.forma]}</span>}</td><td style={{ textAlign: "right", color: m.tipo === "entrada" ? "#166534" : "#b42318" }}>{m.tipo === "entrada" ? "+" : "−"}{mv(m.valor)}</td></tr>)}</tbody></table></div>}
         </>}
       </Modal>}
     </div>

@@ -16,8 +16,9 @@ import Financeiro from "./Financeiro.jsx";
 import { SECOES } from "./secoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.33.0";
+const VERSION = "0.33.1";
 const NOVIDADES = [
+  "Financeiro: botão do olhinho para ocultar/mostrar os valores (fica salvo neste aparelho).",
   "Financeiro: grupos e categorias nas contas, tela \"Resultado por grupo\" (pago e em aberto por mês) e filtro por categoria.",
   "Financeiro: repetições automáticas — a cada 15 dias corridos, no 5º dia útil (sem domingos e feriados) ou todo mês no mesmo dia.",
   "Nova tela de entrada: vidro sobre fundo azul, com estrelas e formas que se movem (respeita \"reduzir movimento\" do aparelho).",
