@@ -16,8 +16,10 @@ import Financeiro from "./Financeiro.jsx";
 import { SECOES } from "./secoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.32.4";
+const VERSION = "0.33.0";
 const NOVIDADES = [
+  "Financeiro: grupos e categorias nas contas, tela \"Resultado por grupo\" (pago e em aberto por mês) e filtro por categoria.",
+  "Financeiro: repetições automáticas — a cada 15 dias corridos, no 5º dia útil (sem domingos e feriados) ou todo mês no mesmo dia.",
   "Nova tela de entrada: vidro sobre fundo azul, com estrelas e formas que se movem (respeita \"reduzir movimento\" do aparelho).",
   "Novo módulo Financeiro: contas a pagar e a receber com baixa que atualiza o saldo na hora, e saldo total e por conta (banco, caixa, poupança).",
   "Baú/sider: o último andar pode usar caixas deitadas para aproveitar a altura que sobra.",

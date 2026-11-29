@@ -3,6 +3,7 @@ import { Plus, Pencil, Trash2, FileText, Wallet, Landmark, PiggyBank, Banknote, 
 import { supabase } from "./supabaseClient.js";
 import { Estilos, Kpi, Pill, Modal, brl, parseMoney, fmtData, hoje, diasEntre, addMeses, buscarTudo } from "./rhLib.jsx";
 import { tituloSecao } from "./secoes.js";
+import { Categorias, Resultado, Repeticoes, nomeCategoria } from "./FinCategorias.jsx";
 
 const TIPOS_CONTA = { banco: "Banco", caixa: "Dinheiro vivo (caixa)", cheque: "Cheques em mãos", poupanca: "Poupança / reserva", outro: "Outro" };
 const FORMAS = { dinheiro: "Dinheiro", pix: "Pix", cartao: "Cartão", cheque: "Cheque", outro: "Outro" };
@@ -18,14 +19,18 @@ function useFin(perfil) {
   const [d, setD] = useState(null); const [erro, setErro] = useState("");
   const carregar = useCallback(async () => {
     try {
-      const [contas, titulos, saldos] = await Promise.all([
+      if (perfil.papel === "fornecedor") await supabase.rpc("fin_gerar_recorrencias", { p_dias: 60 }); // cria as contas que se repetem (quinzena, 5º dia útil...)
+      const [contas, titulos, saldos, grupos, categorias, recorrencias] = await Promise.all([
         buscarTudo(() => supabase.from("fin_contas").select("*").order("nome")),
         buscarTudo(() => supabase.from("fin_titulos").select("*").order("vencimento").order("created_at")),
         buscarTudo(() => supabase.from("fin_saldos").select("*")),
+        buscarTudo(() => supabase.from("fin_grupos").select("*").order("nome")),
+        buscarTudo(() => supabase.from("fin_categorias").select("*").order("nome")),
+        buscarTudo(() => supabase.from("fin_recorrencias").select("*").order("descricao")),
       ]);
-      setD({ contas, titulos, saldo: new Map(saldos.map(s => [s.conta_id, Number(s.saldo)])) }); setErro("");
+      setD({ contas, titulos, grupos, categorias, recorrencias, saldo: new Map(saldos.map(s => [s.conta_id, Number(s.saldo)])) }); setErro("");
     } catch (e) { setErro(e.message || "Erro ao carregar."); }
-  }, []);
+  }, [perfil.papel]);
   useEffect(() => { carregar(); }, [carregar]);
   return { ...(d || {}), carregado: !!d, erro, recarregar: carregar, empresa_id: perfil.empresa_id };
 }
@@ -42,6 +47,9 @@ export default function Financeiro({ perfil, secao, irPara }) {
       {sec === "visao" && <Visao {...p} />}
       {(sec === "pagar" || sec === "receber") && <Titulos key={sec} {...p} tipo={sec} />}
       {sec === "contas" && <Contas {...p} />}
+      {sec === "resultado" && <Resultado {...p} />}
+      {sec === "categorias" && <Categorias {...p} />}
+      {sec === "repeticoes" && <Repeticoes {...p} />}
     </div>
   );
 }
@@ -115,7 +123,8 @@ function situacao(x, tipo) {
 
 function Titulos({ fin, tipo, irPara }) {
   const T = R[tipo], h = hoje(), mes = h.slice(0, 7);
-  const [filtro, setFiltro] = useState("abertas"); const [q, setQ] = useState("");
+  const [filtro, setFiltro] = useState("abertas"); const [q, setQ] = useState(""); const [fcat, setFcat] = useState("");
+  const gruposT = fin.grupos.filter(g => g.tipo === tipo), nomeCat = (x) => nomeCategoria(fin, x);
   const [form, setForm] = useState(null); const [baixa, setBaixa] = useState(null);
   const [erro, setErro] = useState(""); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState("");
   const todas = useMemo(() => fin.titulos.filter(x => x.tipo === tipo), [fin.titulos, tipo]);
@@ -127,21 +136,22 @@ function Titulos({ fin, tipo, irPara }) {
     if (filtro === "abertas") l = abertas; else if (filtro === "vencidas") l = abertas.filter(x => x.vencimento < h);
     else if (filtro === "7") l = abertas.filter(x => x.vencimento >= h && diasEntre(h, x.vencimento) <= 7);
     else if (filtro === "mes") l = abertas.filter(x => (x.vencimento || "").slice(0, 7) === mes); else if (filtro === "pagas") l = feitas;
+    if (fcat.startsWith("g:")) { const ids = new Set(fin.categorias.filter(c => c.grupo_id === fcat.slice(2)).map(c => c.id)); l = l.filter(x => ids.has(x.categoria_id)); }
+    else if (fcat.startsWith("c:")) l = l.filter(x => x.categoria_id === fcat.slice(2)); else if (fcat === "sem") l = l.filter(x => !x.categoria_id);
     const t = q.trim().toLowerCase();
-    if (t) l = l.filter(x => [x.descricao, x.pessoa, x.categoria, x.observacao].some(s => (s || "").toLowerCase().includes(t)));
+    if (t) l = l.filter(x => [x.descricao, x.pessoa, nomeCat(x), x.observacao].some(s => (s || "").toLowerCase().includes(t)));
     const V = (x) => x.vencimento || "9999-12-31";
     return l.slice().sort((a, b) => filtro === "pagas" ? b.data_baixa.localeCompare(a.data_baixa) : filtro === "todas" ? V(b).localeCompare(V(a)) : V(a).localeCompare(V(b)));
-  }, [todas, filtro, q]); // eslint-disable-line
-  const categorias = useMemo(() => [...new Set(fin.titulos.map(x => x.categoria).filter(Boolean))], [fin.titulos]);
+  }, [todas, filtro, q, fcat, fin.categorias]); // eslint-disable-line
   const contasAtivas = fin.contas.filter(c => c.ativa);
 
-  function novo() { setErro(""); setForm({ tipo, descricao: "", pessoa: "", valor: "", vencimento: h, categoria: "", obs: "", modo: "uma", qtd: "2" }); }
-  function editar(x) { setErro(""); setForm({ id: x.id, tipo, pago: x.status === "pago", descricao: x.descricao, pessoa: x.pessoa || "", valor: String(x.valor).replace(".", ","), vencimento: x.vencimento || "", categoria: x.categoria || "", obs: x.observacao || "", modo: "uma", qtd: "1", conta_id: x.conta_id || "", forma: x.forma || "", data_baixa: x.data_baixa || "", valor_baixa: x.valor_baixa != null ? String(x.valor_baixa).replace(".", ",") : "" }); }
+  function novo() { setErro(""); setForm({ tipo, descricao: "", pessoa: "", valor: "", vencimento: h, categoria_id: "", obs: "", modo: "uma", qtd: "2" }); }
+  function editar(x) { setErro(""); setForm({ id: x.id, tipo, pago: x.status === "pago", descricao: x.descricao, pessoa: x.pessoa || "", valor: String(x.valor).replace(".", ","), vencimento: x.vencimento || "", categoria_id: x.categoria_id || "", obs: x.observacao || "", modo: "uma", qtd: "1", conta_id: x.conta_id || "", forma: x.forma || "", data_baixa: x.data_baixa || "", valor_baixa: x.valor_baixa != null ? String(x.valor_baixa).replace(".", ",") : "" }); }
   async function salvar() {
     const valor = parseMoney(form.valor || ""); const n = form.modo === "uma" ? 1 : parseInt(form.qtd, 10);
     if (!form.descricao.trim()) return setErro("Informe a descrição."); if (!valor || valor <= 0) return setErro("Informe o valor.");
     if (!form.vencimento && n > 1) return setErro("Informe o primeiro vencimento."); if (!n || n < 1 || n > 120) return setErro("Quantidade de vezes inválida (1 a 120).");
-    const base = { descricao: form.descricao.trim(), pessoa: form.pessoa.trim() || null, categoria: form.categoria.trim() || null, observacao: form.obs.trim() || null };
+    const base = { descricao: form.descricao.trim(), pessoa: form.pessoa.trim() || null, categoria_id: form.categoria_id || null, observacao: form.obs.trim() || null };
     setBusy(true); let error;
     if (form.id) {
       ({ error } = await supabase.from("fin_titulos").update({ ...base, vencimento: form.vencimento || null, ...(form.pago ? {} : { valor }) }).eq("id", form.id));
@@ -207,6 +217,10 @@ function Titulos({ fin, tipo, irPara }) {
       <div className="row" style={{ marginBottom: 10, flexWrap: "wrap" }}>
         <button className="btn primary" onClick={novo}><Plus size={14} /> {T.novo}</button>
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar descrição, nome ou categoria" aria-label="Buscar" style={{ flex: 1, minWidth: 200 }} />
+        {gruposT.length > 0 && <select value={fcat} onChange={e => setFcat(e.target.value)} aria-label="Filtrar por categoria" style={{ minWidth: 190 }}>
+          <option value="">Todas as categorias</option><option value="sem">Sem categoria</option>
+          {gruposT.map(g => <optgroup key={g.id} label={g.nome}><option value={"g:" + g.id}>Todo o grupo {g.nome}</option>{fin.categorias.filter(c => c.grupo_id === g.id).map(c => <option key={c.id} value={"c:" + c.id}>{c.nome}</option>)}</optgroup>)}
+        </select>}
       </div>
       <div className="chips">{FILTROS.map(([k, n]) => <button key={k} className={filtro === k ? "on" : ""} onClick={() => setFiltro(k)}>{n}</button>)}</div>
       {lista.length === 0 && <p className="muted">{todas.length === 0 ? `Nenhuma ${tipo === "pagar" ? "conta a pagar" : "conta a receber"} lançada ainda.` : "Nenhuma conta neste filtro."}</p>}
@@ -214,7 +228,7 @@ function Titulos({ fin, tipo, irPara }) {
         <div className="item" key={x.id}>
           <div style={{ minWidth: 190, flex: 1 }}>
             <b>{x.descricao}</b>
-            <div className="muted">{x.vencimento ? `Vence ${fmtData(x.vencimento)}` : "Sem data de vencimento"}{x.pessoa ? ` · ${x.pessoa}` : ""}{x.categoria ? ` · ${x.categoria}` : ""}{x.observacao ? ` · ${x.observacao}` : ""}</div>
+            <div className="muted">{x.vencimento ? `Vence ${fmtData(x.vencimento)}` : "Sem data de vencimento"}{x.pessoa ? ` · ${x.pessoa}` : ""}{nomeCat(x) ? ` · ${nomeCat(x)}` : ""}{x.recorrencia_id ? " · repete" : ""}{x.observacao ? ` · ${x.observacao}` : ""}</div>
             {x.status === "pago" && <div className="muted">{brl(x.valor_baixa)} {tipo === "pagar" ? "saíram de" : "entraram em"} {fin.contas.find(c => c.id === x.conta_id)?.nome || "conta"}{x.forma ? ` · ${FORMAS[x.forma]}` : ""}{Number(x.valor_baixa) !== Number(x.valor) ? ` (valor da conta: ${brl(x.valor)})` : ""}</div>}
           </div>
           <div className="row" style={{ gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
@@ -249,7 +263,9 @@ function Titulos({ fin, tipo, irPara }) {
           </div>
           <div className="muted" style={{ fontSize: 13 }}>Ao trocar a conta, o saldo das duas contas é corrigido.</div>
         </div>}
-        <label>Categoria (opcional)<input list="fcat" value={form.categoria} onChange={e => setForm({ ...form, categoria: e.target.value })} /><datalist id="fcat">{categorias.map(c => <option key={c} value={c} />)}</datalist></label>
+        <label>Categoria (opcional){gruposT.length === 0 && <span className="muted"> — crie em “Categorias e grupos”</span>}
+          <select value={form.categoria_id} onChange={e => setForm({ ...form, categoria_id: e.target.value })}><option value="">Sem categoria</option>
+            {gruposT.map(g => <optgroup key={g.id} label={g.nome}>{fin.categorias.filter(c => c.grupo_id === g.id).map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}</optgroup>)}</select></label>
         <label>Observação (opcional)<input value={form.obs} onChange={e => setForm({ ...form, obs: e.target.value })} /></label>
       </Modal>}
 
