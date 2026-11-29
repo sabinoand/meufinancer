@@ -5,6 +5,7 @@ import { mv, definirOculto, lerOculto, gravarOculto } from "./finPriv.js";
 import { Estilos, Kpi, Pill, Modal, parseMoney, fmtData, hoje, diasEntre, addMeses, buscarTudo } from "./rhLib.jsx";
 import { tituloSecao } from "./secoes.js";
 import { Categorias, Resultado, Repeticoes, nomeCategoria } from "./FinCategorias.jsx";
+import { Movimentacoes, Folha, Fluxo, Conciliar, Exportar } from "./FinMais.jsx";
 
 const TIPOS_CONTA = { banco: "Banco", caixa: "Dinheiro vivo (caixa)", cheque: "Cheques em mãos", poupanca: "Poupança / reserva", outro: "Outro" };
 const FORMAS = { dinheiro: "Dinheiro", pix: "Pix", cartao: "Cartão", cheque: "Cheque", outro: "Outro" };
@@ -20,16 +21,17 @@ function useFin(perfil) {
   const [d, setD] = useState(null); const [erro, setErro] = useState("");
   const carregar = useCallback(async () => {
     try {
-      if (perfil.papel === "fornecedor") await supabase.rpc("fin_gerar_recorrencias", { p_dias: 60 }); // cria as contas que se repetem (quinzena, 5º dia útil...)
-      const [contas, titulos, saldos, grupos, categorias, recorrencias] = await Promise.all([
+      if (perfil.papel === "fornecedor") await supabase.rpc("fin_gerar_recorrencias", { p_dias: 90 }); // cria as contas que se repetem (quinzena, 5º dia útil...)
+      const [contas, titulos, saldos, grupos, categorias, recorrencias, movimentos] = await Promise.all([
         buscarTudo(() => supabase.from("fin_contas").select("*").order("nome")),
         buscarTudo(() => supabase.from("fin_titulos").select("*").order("vencimento").order("created_at")),
         buscarTudo(() => supabase.from("fin_saldos").select("*")),
         buscarTudo(() => supabase.from("fin_grupos").select("*").order("nome")),
         buscarTudo(() => supabase.from("fin_categorias").select("*").order("nome")),
         buscarTudo(() => supabase.from("fin_recorrencias").select("*").order("descricao")),
+        buscarTudo(() => supabase.from("fin_movimentos").select("*").order("data", { ascending: false }).order("created_at", { ascending: false })),
       ]);
-      setD({ contas, titulos, grupos, categorias, recorrencias, saldo: new Map(saldos.map(s => [s.conta_id, Number(s.saldo)])) }); setErro("");
+      setD({ contas, titulos, grupos, categorias, recorrencias, movimentos, saldo: new Map(saldos.map(s => [s.conta_id, Number(s.saldo)])) }); setErro("");
     } catch (e) { setErro(e.message || "Erro ao carregar."); }
   }, [perfil.papel]);
   useEffect(() => { carregar(); }, [carregar]);
@@ -55,6 +57,11 @@ export default function Financeiro({ perfil, secao, irPara }) {
       {sec === "resultado" && <Resultado {...p} />}
       {sec === "categorias" && <Categorias {...p} />}
       {sec === "repeticoes" && <Repeticoes {...p} />}
+      {sec === "folha" && <Folha {...p} />}
+      {sec === "movimentos" && <Movimentacoes {...p} />}
+      {sec === "fluxo" && <Fluxo {...p} />}
+      {sec === "conciliar" && <Conciliar {...p} />}
+      {sec === "exportar" && <Exportar {...p} />}
     </div>
   );
 }

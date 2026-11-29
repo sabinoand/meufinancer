@@ -13,11 +13,16 @@ import Solicitacoes from "./Solicitacoes.jsx";
 import FichasTecnicas from "./FichasTecnicas.jsx";
 import Rh from "./Rh.jsx";
 import Financeiro from "./Financeiro.jsx";
+import Avisos, { Sino, useAvisos } from "./Avisos.jsx";
 import { SECOES } from "./secoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.33.1";
+const VERSION = "0.34.0";
 const NOVIDADES = [
+  "Novo sino de Avisos no topo: novidades, andamento das solicitações de retirada e alertas de contas vencendo ou atrasadas.",
+  "Financeiro: transferência entre contas e lançamento avulso (entrada/saída sem conta a pagar).",
+  "Financeiro: Folha de pagamento (pagar vários de uma vez), fluxo de caixa projetado, conciliação com o extrato do banco (OFX/CSV) e exportação para Excel, CSV e PDF.",
+  "Financeiro: gráficos no resultado por grupo (rosca e últimos 6 meses).",
   "Financeiro: botão do olhinho para ocultar/mostrar os valores (fica salvo neste aparelho).",
   "Financeiro: grupos e categorias nas contas, tela \"Resultado por grupo\" (pago e em aberto por mês) e filtro por categoria.",
   "Financeiro: repetições automáticas — a cada 15 dias corridos, no 5º dia útil (sem domingos e feriados) ou todo mês no mesmo dia.",
@@ -201,13 +206,16 @@ function Shell({ perfil, onPerfil, abrirLegal }) {
   const chaves = (lista || []).filter(x => x.k);
   const secAtual = chaves.some(x => x.k === secs[aba]) ? secs[aba] : chaves[0]?.k;
   const irSecao = (k) => setSecs(o => ({ ...o, [aba]: k }));
+  const avisos = useAvisos(perfil, VERSION, NOVIDADES);
+  const irAviso = (a, k) => { if (k) setSecs(o => ({ ...o, [a]: k })); setAba(a); };
 
   return (
     <div className="app">
       <header className="top">
         <button className="brandbtn" onClick={() => setAba("inicio")} aria-label="GestCel — voltar aos módulos"><Estrela />GestCel</button>
-        {aba !== "inicio" && <div className="crumb"><button onClick={() => setAba("inicio")}>Módulos</button><ChevronRight size={14} /><b>{atual ? atual.nome : "Minha conta"}</b></div>}
+        {aba !== "inicio" && <div className="crumb"><button onClick={() => setAba("inicio")}>Módulos</button><ChevronRight size={14} /><b>{atual ? atual.nome : aba === "avisos" ? "Avisos" : "Minha conta"}</b></div>}
         <div className="grow" />
+        <Sino naoLidos={avisos.naoLidos} onClick={() => setAba("avisos")} />
         <button className="avatarbtn" onClick={() => setAba("conta")} aria-label="Minha conta e privacidade"><span className="avatar">{(perfil.nome || "?").trim()[0].toUpperCase()}</span><span className="nome">{perfil.nome}</span></button>
         <button className="sair" onClick={() => supabase.auth.signOut()}><LogOut size={15} />Sair</button>
       </header>
@@ -253,6 +261,7 @@ function Shell({ perfil, onPerfil, abrirLegal }) {
         {aba === "usuarios" && admin && <Usuarios meuId={perfil.user_id} />}
         {aba === "privacidade" && admin && <PedidosPrivacidade />}
         {aba === "conta" && <MinhaConta perfil={perfil} abrir={abrirLegal} />}
+        {aba === "avisos" && <Avisos avisos={avisos} ir={irAviso} />}
       </main>)}
       <RodapeLegal abrir={abrirLegal} />
       {novidades && (

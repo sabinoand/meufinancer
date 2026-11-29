@@ -3,7 +3,7 @@ const EST = [{ k: "estoque", n: "Estoque" }, { k: "historico", n: "Histórico" }
 export const SECOES = {
   estoque: EST, materia: EST, almoxarifado: EST,
   carregamento: [{ k: "plano", n: "Planejar" }, { k: "hist", n: "Salvos" }, { h: "Cadastros" }, { k: "cam", n: "Caminhões" }, { k: "cx", n: "Tipos de caixa" }],
-  financeiro: [{ k: "visao", n: "Visão geral" }, { h: "Contas" }, { k: "pagar", n: "Contas a pagar" }, { k: "receber", n: "Contas a receber" }, { k: "repeticoes", n: "Repetições (quinzena, 5º dia útil…)" }, { h: "Resultado" }, { k: "resultado", n: "Resultado por grupo" }, { k: "categorias", n: "Categorias e grupos" }, { h: "Caixa e bancos" }, { k: "contas", n: "Contas e saldos" }],
+  financeiro: [{ k: "visao", n: "Visão geral" }, { h: "Contas" }, { k: "pagar", n: "Contas a pagar" }, { k: "receber", n: "Contas a receber" }, { k: "folha", n: "Folha de pagamento" }, { k: "repeticoes", n: "Repetições automáticas" }, { h: "Caixa e bancos" }, { k: "contas", n: "Contas e saldos" }, { k: "movimentos", n: "Transferências e avulsos" }, { k: "conciliar", n: "Conciliar com o extrato" }, { h: "Análises" }, { k: "fluxo", n: "Fluxo projetado" }, { k: "resultado", n: "Resultado por grupo" }, { k: "categorias", n: "Categorias e grupos" }, { k: "exportar", n: "Exportar" }],
   fichas: [{ k: "fichas", n: "Fichas das cadeiras" }, { k: "calcular", n: "Calcular pedidos" }],
   rh: [
     { k: "visao", n: "Visão geral" },
