@@ -139,3 +139,23 @@ grant execute on function public.fin_baixar(uuid, uuid, date, numeric) to authen
 grant execute on function public.fin_estornar(uuid) to authenticated;
 -- vencimento pode ficar em branco (conta sem data ainda)
 alter table public.fin_titulos alter column vencimento drop not null;
+
+-- corrigir a baixa de uma conta já paga/recebida (outra conta, data ou valor)
+create or replace function public.fin_mudar_baixa(p_titulo uuid, p_conta uuid, p_data date, p_valor numeric)
+returns void language plpgsql security definer set search_path = public as $$
+declare v_emp uuid := public.minha_empresa(); t public.fin_titulos%rowtype;
+begin
+  if public.meu_papel() <> 'fornecedor' or v_emp is null then raise exception 'Sem permissão.'; end if;
+  select * into t from public.fin_titulos where id = p_titulo and empresa_id = v_emp for update;
+  if not found then raise exception 'Conta não encontrada.'; end if;
+  if t.status <> 'pago' then raise exception 'Esta conta ainda não foi baixada.'; end if;
+  if not exists (select 1 from public.fin_contas where id = p_conta and empresa_id = v_emp and (ativa or id = t.conta_id)) then raise exception 'Escolha uma conta válida.'; end if;
+  if p_valor is null or p_valor <= 0 then raise exception 'Informe o valor.'; end if;
+  if p_data is null then raise exception 'Informe a data.'; end if;
+  perform set_config('gestcel.fin', '1', true);
+  update public.fin_titulos set conta_id = p_conta, data_baixa = p_data, valor_baixa = round(p_valor, 2) where id = p_titulo;
+  update public.fin_movimentos set conta_id = p_conta, data = p_data, valor = round(p_valor, 2) where titulo_id = p_titulo;
+  perform set_config('gestcel.fin', '', true);
+end $$;
+revoke execute on function public.fin_mudar_baixa(uuid, uuid, date, numeric) from public, anon;
+grant execute on function public.fin_mudar_baixa(uuid, uuid, date, numeric) to authenticated;

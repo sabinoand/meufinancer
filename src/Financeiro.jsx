@@ -135,7 +135,7 @@ function Titulos({ fin, tipo, irPara }) {
   const contasAtivas = fin.contas.filter(c => c.ativa);
 
   function novo() { setErro(""); setForm({ tipo, descricao: "", pessoa: "", valor: "", vencimento: h, categoria: "", obs: "", modo: "uma", qtd: "2" }); }
-  function editar(x) { setErro(""); setForm({ id: x.id, tipo, pago: x.status === "pago", descricao: x.descricao, pessoa: x.pessoa || "", valor: String(x.valor).replace(".", ","), vencimento: x.vencimento || "", categoria: x.categoria || "", obs: x.observacao || "", modo: "uma", qtd: "1" }); }
+  function editar(x) { setErro(""); setForm({ id: x.id, tipo, pago: x.status === "pago", descricao: x.descricao, pessoa: x.pessoa || "", valor: String(x.valor).replace(".", ","), vencimento: x.vencimento || "", categoria: x.categoria || "", obs: x.observacao || "", modo: "uma", qtd: "1", conta_id: x.conta_id || "", data_baixa: x.data_baixa || "", valor_baixa: x.valor_baixa != null ? String(x.valor_baixa).replace(".", ",") : "" }); }
   async function salvar() {
     const valor = parseMoney(form.valor || ""); const n = form.modo === "uma" ? 1 : parseInt(form.qtd, 10);
     if (!form.descricao.trim()) return setErro("Informe a descrição."); if (!valor || valor <= 0) return setErro("Informe o valor.");
@@ -144,6 +144,12 @@ function Titulos({ fin, tipo, irPara }) {
     setBusy(true); let error;
     if (form.id) {
       ({ error } = await supabase.from("fin_titulos").update({ ...base, vencimento: form.vencimento || null, ...(form.pago ? {} : { valor }) }).eq("id", form.id));
+      if (!error && form.pago) {
+        const orig = fin.titulos.find(q => q.id === form.id), vb = parseMoney(form.valor_baixa || "");
+        if (!vb || vb <= 0 || !form.data_baixa || !form.conta_id) { setBusy(false); return setErro("Confira a conta, a data e o valor da baixa."); }
+        if (orig && (orig.conta_id !== form.conta_id || orig.data_baixa !== form.data_baixa || Number(orig.valor_baixa) !== vb))
+          ({ error } = await supabase.rpc("fin_mudar_baixa", { p_titulo: form.id, p_conta: form.conta_id, p_data: form.data_baixa, p_valor: vb }));
+      }
     } else {
       const cent = Math.round(valor * 100), b = Math.floor(cent / n);
       const linhas = Array.from({ length: n }, (_, i) => ({
@@ -224,7 +230,7 @@ function Titulos({ fin, tipo, irPara }) {
         <label>Descrição<input value={form.descricao} onChange={e => setForm({ ...form, descricao: e.target.value })} placeholder={tipo === "pagar" ? "Ex.: Energia, aluguel, tecido..." : "Ex.: Pedido 123, serviço..."} autoFocus /></label>
         <label>{T.pessoa}<input value={form.pessoa} onChange={e => setForm({ ...form, pessoa: e.target.value })} /></label>
         <div className="g2">
-          <label>Valor (R$){form.pago && <span className="muted"> — desfaça a baixa para mudar</span>}<input inputMode="decimal" value={form.valor} disabled={form.pago} onChange={e => setForm({ ...form, valor: e.target.value })} /></label>
+          <label>Valor (R$){form.pago && <span className="muted"> — para mudar, desfaça a baixa</span>}<input inputMode="decimal" value={form.valor} disabled={form.pago} onChange={e => setForm({ ...form, valor: e.target.value })} /></label>
           <label>{form.id || form.modo === "uma" ? "Vencimento (pode ficar em branco)" : "Primeiro vencimento"}<input type="date" value={form.vencimento} onChange={e => setForm({ ...form, vencimento: e.target.value })} /></label>
         </div>
         {!form.id && <div className="g2">
@@ -232,6 +238,15 @@ function Titulos({ fin, tipo, irPara }) {
           {form.modo !== "uma" && <label>Quantas vezes<input type="number" min="2" max="120" value={form.qtd} onChange={e => setForm({ ...form, qtd: e.target.value })} /></label>}
         </div>}
         {previa && <div style={{ background: "#f7f9ff", borderRadius: 8, padding: 10, fontSize: 14 }}>{previa}</div>}
+        {form.pago && <div style={{ border: "1px solid #dbe3f5", borderRadius: 10, padding: 10, display: "grid", gap: 8, background: "#f7f9ff" }}>
+          <b style={{ fontSize: 14 }}>{tipo === "pagar" ? "De qual conta saiu o dinheiro" : "Para qual conta foi o dinheiro"}</b>
+          <label>Conta<select value={form.conta_id} onChange={e => setForm({ ...form, conta_id: e.target.value })}>{fin.contas.filter(c => c.ativa || c.id === form.conta_id).map(c => <option key={c.id} value={c.id}>{c.nome} — saldo {brl(fin.saldo.get(c.id) || 0)}</option>)}</select></label>
+          <div className="g2">
+            <label>{tipo === "pagar" ? "Valor pago (R$)" : "Valor recebido (R$)"}<input inputMode="decimal" value={form.valor_baixa} onChange={e => setForm({ ...form, valor_baixa: e.target.value })} /></label>
+            <label>Data da baixa<input type="date" value={form.data_baixa} onChange={e => setForm({ ...form, data_baixa: e.target.value })} /></label>
+          </div>
+          <div className="muted" style={{ fontSize: 13 }}>Ao trocar a conta, o saldo das duas contas é corrigido.</div>
+        </div>}
         <label>Categoria (opcional)<input list="fcat" value={form.categoria} onChange={e => setForm({ ...form, categoria: e.target.value })} /><datalist id="fcat">{categorias.map(c => <option key={c} value={c} />)}</datalist></label>
         <label>Observação (opcional)<input value={form.obs} onChange={e => setForm({ ...form, obs: e.target.value })} /></label>
       </Modal>}

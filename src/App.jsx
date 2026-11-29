@@ -16,7 +16,7 @@ import Financeiro from "./Financeiro.jsx";
 import { SECOES } from "./secoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.32.1";
+const VERSION = "0.32.2";
 const NOVIDADES = [
   "Novo módulo Financeiro: contas a pagar e a receber com baixa que atualiza o saldo na hora, e saldo total e por conta (banco, caixa, poupança).",
   "Baú/sider: o último andar pode usar caixas deitadas para aproveitar a altura que sobra.",
