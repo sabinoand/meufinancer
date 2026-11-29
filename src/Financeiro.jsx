@@ -1,0 +1,323 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Plus, Pencil, Trash2, Wallet, Landmark, PiggyBank, Banknote, ListOrdered } from "lucide-react";
+import { supabase } from "./supabaseClient.js";
+import { Estilos, Kpi, Pill, Modal, brl, parseMoney, fmtData, hoje, diasEntre, addMeses, buscarTudo } from "./rhLib.jsx";
+import { tituloSecao } from "./secoes.js";
+
+const TIPOS_CONTA = { banco: "Banco", caixa: "Dinheiro em caixa", poupanca: "Poupança / reserva", outro: "Outro" };
+const ICONE = { banco: Landmark, caixa: Banknote, poupanca: PiggyBank, outro: Wallet };
+const R = { // textos de cada lado
+  pagar: { titulo: "Contas a pagar", novo: "Nova conta a pagar", acao: "Pagar", feito: "Paga", feitoPl: "Pagas", pessoa: "Fornecedor (quem vai receber)", sinal: "−", cor: "verm" },
+  receber: { titulo: "Contas a receber", novo: "Nova conta a receber", acao: "Receber", feito: "Recebida", feitoPl: "Recebidas", pessoa: "Cliente (quem vai pagar)", sinal: "+", cor: "verd" },
+};
+const soma = (l, k = "valor") => l.reduce((s, x) => s + Number(x[k] || 0), 0);
+const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
+
+function useFin(perfil) {
+  const [d, setD] = useState(null); const [erro, setErro] = useState("");
+  const carregar = useCallback(async () => {
+    try {
+      const [contas, titulos, saldos] = await Promise.all([
+        buscarTudo(() => supabase.from("fin_contas").select("*").order("nome")),
+        buscarTudo(() => supabase.from("fin_titulos").select("*").order("vencimento").order("created_at")),
+        buscarTudo(() => supabase.from("fin_saldos").select("*")),
+      ]);
+      setD({ contas, titulos, saldo: new Map(saldos.map(s => [s.conta_id, Number(s.saldo)])) }); setErro("");
+    } catch (e) { setErro(e.message || "Erro ao carregar."); }
+  }, []);
+  useEffect(() => { carregar(); }, [carregar]);
+  return { ...(d || {}), carregado: !!d, erro, recarregar: carregar, empresa_id: perfil.empresa_id };
+}
+
+export default function Financeiro({ perfil, secao, irPara }) {
+  const fin = useFin(perfil);
+  const sec = secao || "visao";
+  if (!fin.carregado) return <div className="card"><Estilos /><span className="muted">{fin.erro ? "" : "Carregando..."}</span>{fin.erro && <div className="err">{fin.erro}</div>}</div>;
+  const p = { fin, irPara };
+  return (
+    <div className="card">
+      <Estilos />
+      <h1 style={{ marginBottom: 14 }}>{tituloSecao("financeiro", sec)}</h1>
+      {sec === "visao" && <Visao {...p} />}
+      {(sec === "pagar" || sec === "receber") && <Titulos key={sec} {...p} tipo={sec} />}
+      {sec === "contas" && <Contas {...p} />}
+    </div>
+  );
+}
+
+// ---------- Visão geral ----------
+function Visao({ fin, irPara }) {
+  const h = hoje();
+  const ativas = fin.contas.filter(c => c.ativa), inativasComSaldo = fin.contas.filter(c => !c.ativa && Math.abs(fin.saldo.get(c.id) || 0) > 0.004);
+  const mostradas = [...ativas, ...inativasComSaldo];
+  const total = mostradas.reduce((s, c) => s + (fin.saldo.get(c.id) || 0), 0);
+  const ab = (t) => fin.titulos.filter(x => x.tipo === t && x.status === "aberto");
+  const pagar = ab("pagar"), receber = ab("receber");
+  const venc = (l) => l.filter(x => x.vencimento < h);
+  const prox = (l, n) => l.filter(x => x.vencimento >= h && diasEntre(h, x.vencimento) <= n).sort((a, b) => a.vencimento.localeCompare(b.vencimento));
+  const previsto = total + soma(receber) - soma(pagar);
+  return (
+    <div>
+      {fin.contas.length === 0 && <div className="alerta"><span>Comece cadastrando onde está o seu dinheiro (banco, caixa, poupança...).</span><button className="btn sm primary" onClick={() => irPara && irPara("contas")}>Cadastrar conta</button></div>}
+      <div className="kpis" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))" }}>
+        <Kpi t="Saldo total" v={brl(total)} s={mostradas.length ? `somando ${plural(mostradas.length, "conta", "contas")}` : "nenhuma conta ainda"} c={total < 0 ? "verm" : "verd"} />
+      </div>
+      {mostradas.length > 0 && <>
+        <h3 style={{ margin: "4px 0 8px", fontSize: 15 }}>Saldo de cada conta</h3>
+        <div className="kpis">
+          {mostradas.map(c => { const s = fin.saldo.get(c.id) || 0; const I = ICONE[c.tipo] || Wallet; return (
+            <div key={c.id} className={"kpi " + (s < 0 ? "verm" : "")} style={{ cursor: "pointer" }} onClick={() => irPara && irPara("contas")}>
+              <div className="t" style={{ display: "flex", alignItems: "center", gap: 6 }}><I size={14} /> {c.nome}{!c.ativa && " (inativa)"}</div>
+              <div className="v">{brl(s)}</div><div className="s">{TIPOS_CONTA[c.tipo]}</div>
+            </div>); })}
+        </div></>}
+      <h3 style={{ margin: "14px 0 8px", fontSize: 15 }}>O que vem pela frente</h3>
+      <div className="kpis">
+        <Kpi t="A pagar (em aberto)" v={brl(soma(pagar))} s={plural(pagar.length, "conta", "contas")} />
+        <Kpi t="Vencidas a pagar" v={brl(soma(venc(pagar)))} s={plural(venc(pagar).length, "conta", "contas")} c={venc(pagar).length ? "verm" : ""} />
+        <Kpi t="A receber (em aberto)" v={brl(soma(receber))} s={plural(receber.length, "conta", "contas")} />
+        <Kpi t="Atrasadas a receber" v={brl(soma(venc(receber)))} s={plural(venc(receber).length, "conta", "contas")} c={venc(receber).length ? "amar" : ""} />
+        <Kpi t="Saldo previsto" v={brl(previsto)} s="saldo + a receber − a pagar" c={previsto < 0 ? "verm" : ""} />
+      </div>
+      <div className="g2" style={{ alignItems: "start" }}>
+        <Proximos titulo="Para pagar nos próximos 7 dias" lista={prox(pagar, 7)} tipo="pagar" irPara={irPara} />
+        <Proximos titulo="Para receber nos próximos 7 dias" lista={prox(receber, 7)} tipo="receber" irPara={irPara} />
+      </div>
+    </div>
+  );
+}
+function Proximos({ titulo, lista, tipo, irPara }) {
+  const h = hoje();
+  return (
+    <div>
+      <h3 style={{ margin: "6px 0 8px", fontSize: 15 }}>{titulo}</h3>
+      {lista.length === 0 ? <p className="muted">Nada nos próximos 7 dias.</p> : lista.slice(0, 6).map(x => (
+        <div className="item" key={x.id} style={{ marginBottom: 6 }}>
+          <div><b>{x.descricao}</b><div className="muted">{x.vencimento === h ? "hoje" : fmtData(x.vencimento)}{x.pessoa ? ` · ${x.pessoa}` : ""}</div></div><b>{brl(x.valor)}</b>
+        </div>))}
+      {lista.length > 6 && <button className="btn sm" onClick={() => irPara && irPara(tipo)}>Ver todas ({lista.length})</button>}
+    </div>
+  );
+}
+
+// ---------- Contas a pagar / a receber ----------
+function situacao(x, tipo) {
+  const h = hoje();
+  if (x.status === "pago") return { cls: "ok", txt: `${R[tipo].feito} em ${fmtData(x.data_baixa)}` };
+  const d = diasEntre(h, x.vencimento);
+  if (d < 0) return { cls: "falta", txt: `Vencida há ${plural(-d, "dia", "dias")}` };
+  if (d === 0) return { cls: "amar", txt: "Vence hoje" };
+  if (d <= 7) return { cls: "amar", txt: `Vence em ${plural(d, "dia", "dias")}` };
+  return { cls: "cinza", txt: "A vencer" };
+}
+
+function Titulos({ fin, tipo, irPara }) {
+  const T = R[tipo], h = hoje(), mes = h.slice(0, 7);
+  const [filtro, setFiltro] = useState("abertas"); const [q, setQ] = useState("");
+  const [form, setForm] = useState(null); const [baixa, setBaixa] = useState(null);
+  const [erro, setErro] = useState(""); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState("");
+  const todas = useMemo(() => fin.titulos.filter(x => x.tipo === tipo), [fin.titulos, tipo]);
+  const abertas = todas.filter(x => x.status === "aberto"), feitas = todas.filter(x => x.status === "pago");
+  const kpiMes = soma(feitas.filter(x => x.data_baixa.slice(0, 7) === mes), "valor_baixa");
+  const FILTROS = [["abertas", "Em aberto"], ["vencidas", "Vencidas"], ["7", "Próximos 7 dias"], ["mes", "Vencem neste mês"], ["pagas", T.feitoPl], ["todas", "Todas"]];
+  const lista = useMemo(() => {
+    let l = todas;
+    if (filtro === "abertas") l = abertas; else if (filtro === "vencidas") l = abertas.filter(x => x.vencimento < h);
+    else if (filtro === "7") l = abertas.filter(x => x.vencimento >= h && diasEntre(h, x.vencimento) <= 7);
+    else if (filtro === "mes") l = abertas.filter(x => x.vencimento.slice(0, 7) === mes); else if (filtro === "pagas") l = feitas;
+    const t = q.trim().toLowerCase();
+    if (t) l = l.filter(x => [x.descricao, x.pessoa, x.categoria, x.observacao].some(s => (s || "").toLowerCase().includes(t)));
+    return l.slice().sort((a, b) => filtro === "pagas" ? b.data_baixa.localeCompare(a.data_baixa) : filtro === "todas" ? b.vencimento.localeCompare(a.vencimento) : a.vencimento.localeCompare(b.vencimento));
+  }, [todas, filtro, q]); // eslint-disable-line
+  const categorias = useMemo(() => [...new Set(fin.titulos.map(x => x.categoria).filter(Boolean))], [fin.titulos]);
+  const contasAtivas = fin.contas.filter(c => c.ativa);
+
+  function novo() { setErro(""); setForm({ tipo, descricao: "", pessoa: "", valor: "", vencimento: h, categoria: "", obs: "", modo: "uma", qtd: "2" }); }
+  function editar(x) { setErro(""); setForm({ id: x.id, tipo, pago: x.status === "pago", descricao: x.descricao, pessoa: x.pessoa || "", valor: String(x.valor).replace(".", ","), vencimento: x.vencimento, categoria: x.categoria || "", obs: x.observacao || "", modo: "uma", qtd: "1" }); }
+  async function salvar() {
+    const valor = parseMoney(form.valor || ""); const n = form.modo === "uma" ? 1 : parseInt(form.qtd, 10);
+    if (!form.descricao.trim()) return setErro("Informe a descrição."); if (!valor || valor <= 0) return setErro("Informe o valor.");
+    if (!form.vencimento) return setErro("Informe o vencimento."); if (!n || n < 1 || n > 120) return setErro("Quantidade de vezes inválida (1 a 120).");
+    const base = { descricao: form.descricao.trim(), pessoa: form.pessoa.trim() || null, categoria: form.categoria.trim() || null, observacao: form.obs.trim() || null };
+    setBusy(true); let error;
+    if (form.id) {
+      ({ error } = await supabase.from("fin_titulos").update({ ...base, vencimento: form.vencimento, ...(form.pago ? {} : { valor }) }).eq("id", form.id));
+    } else {
+      const cent = Math.round(valor * 100), b = Math.floor(cent / n);
+      const linhas = Array.from({ length: n }, (_, i) => ({
+        ...base, empresa_id: fin.empresa_id, tipo, descricao: n > 1 ? `${base.descricao} (${i + 1}/${n})` : base.descricao,
+        valor: form.modo === "parcelado" ? (i === n - 1 ? cent - b * (n - 1) : b) / 100 : valor, vencimento: addMeses(form.vencimento, i),
+      }));
+      ({ error } = await supabase.from("fin_titulos").insert(linhas));
+    }
+    setBusy(false); if (error) return setErro(error.message);
+    setForm(null); setMsg(form.id ? "Conta atualizada." : n > 1 ? `${n} contas lançadas.` : "Conta lançada."); fin.recarregar();
+  }
+  function abrirBaixa(x) {
+    setErro("");
+    if (!contasAtivas.length) return setMsg("Cadastre uma conta (banco ou caixa) em “Contas e saldos” antes de dar baixa.");
+    const ultima = [...feitas].sort((a, b) => b.data_baixa.localeCompare(a.data_baixa))[0];
+    const conta = contasAtivas.find(c => ultima && c.id === ultima.conta_id) || contasAtivas[0];
+    setBaixa({ x, conta_id: conta.id, data: h, valor: String(x.valor).replace(".", ",") });
+  }
+  async function confirmarBaixa() {
+    const v = parseMoney(baixa.valor || ""); if (!v || v <= 0) return setErro("Informe o valor."); if (!baixa.data) return setErro("Informe a data.");
+    setBusy(true);
+    const { error } = await supabase.rpc("fin_baixar", { p_titulo: baixa.x.id, p_conta: baixa.conta_id, p_data: baixa.data, p_valor: v });
+    setBusy(false); if (error) return setErro(error.message);
+    const c = fin.contas.find(c => c.id === baixa.conta_id);
+    setBaixa(null); setMsg(`${tipo === "pagar" ? "Pagamento" : "Recebimento"} de ${brl(v)} registrado em ${c ? c.nome : "conta"}. O saldo já foi atualizado.`); fin.recarregar();
+  }
+  async function estornar(x) {
+    const c = fin.contas.find(c => c.id === x.conta_id);
+    if (!confirm(`Desfazer a baixa de "${x.descricao}"? ${brl(x.valor_baixa)} ${tipo === "pagar" ? "voltam para" : "saem de"} ${c ? c.nome : "a conta"} e a conta volta para "em aberto".`)) return;
+    const { error } = await supabase.rpc("fin_estornar", { p_titulo: x.id });
+    if (error) return setMsg(error.message); setMsg("Baixa desfeita. O saldo foi corrigido."); fin.recarregar();
+  }
+  async function excluir(x) {
+    if (!confirm(`Excluir "${x.descricao}" (${brl(x.valor)})?`)) return;
+    const { error } = await supabase.from("fin_titulos").delete().eq("id", x.id);
+    if (error) return setMsg(error.message); setMsg("Conta excluída."); fin.recarregar();
+  }
+
+  const venc = abertas.filter(x => x.vencimento < h), prox7 = abertas.filter(x => x.vencimento >= h && diasEntre(h, x.vencimento) <= 7);
+  const vForm = parseMoney(form?.valor || ""); const nForm = form && form.modo !== "uma" ? parseInt(form.qtd, 10) : 0;
+  const previa = form && !form.id && nForm > 1 && vForm > 0 ? (form.modo === "parcelado" ? (() => { const c = Math.round(vForm * 100), b = Math.floor(c / nForm), u = c - b * (nForm - 1); return u === b ? `${nForm}× de ${brl(b / 100)}` : `${nForm - 1}× de ${brl(b / 100)} + 1× de ${brl(u / 100)}`; })() : `${nForm}× de ${brl(vForm)}, um por mês`) + `, a partir de ${fmtData(form.vencimento)}.` : "";
+  const cb = baixa && fin.contas.find(c => c.id === baixa.conta_id); const vb = baixa ? parseMoney(baixa.valor || "") || 0 : 0;
+  const saldoApos = cb ? (fin.saldo.get(cb.id) || 0) + (tipo === "pagar" ? -vb : vb) : 0;
+
+  return (
+    <div>
+      <div className="kpis">
+        <Kpi t={`${T.titulo.replace("Contas ", "")} em aberto`.replace(/^./, c => c.toUpperCase())} v={brl(soma(abertas))} s={plural(abertas.length, "conta", "contas")} />
+        <Kpi t="Vencidas" v={brl(soma(venc))} s={plural(venc.length, "conta", "contas")} c={venc.length ? (tipo === "pagar" ? "verm" : "amar") : ""} />
+        <Kpi t="Próximos 7 dias" v={brl(soma(prox7))} s={plural(prox7.length, "conta", "contas")} />
+        <Kpi t={`${T.feitoPl} neste mês`} v={brl(kpiMes)} c="verd" />
+      </div>
+      {msg && <div className="alerta" role="status" style={{ borderColor: "#16a34a", background: "#f0fdf4" }}><span>{msg}</span><button className="btn sm" onClick={() => setMsg("")}>Ok</button></div>}
+      <div className="row" style={{ marginBottom: 10, flexWrap: "wrap" }}>
+        <button className="btn primary" onClick={novo}><Plus size={14} /> {T.novo}</button>
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar descrição, nome ou categoria" aria-label="Buscar" style={{ flex: 1, minWidth: 200 }} />
+      </div>
+      <div className="chips">{FILTROS.map(([k, n]) => <button key={k} className={filtro === k ? "on" : ""} onClick={() => setFiltro(k)}>{n}</button>)}</div>
+      {lista.length === 0 && <p className="muted">{todas.length === 0 ? `Nenhuma ${tipo === "pagar" ? "conta a pagar" : "conta a receber"} lançada ainda.` : "Nenhuma conta neste filtro."}</p>}
+      {lista.map(x => { const s = situacao(x, tipo); return (
+        <div className="item" key={x.id}>
+          <div style={{ minWidth: 190, flex: 1 }}>
+            <b>{x.descricao}</b>
+            <div className="muted">Vence {fmtData(x.vencimento)}{x.pessoa ? ` · ${x.pessoa}` : ""}{x.categoria ? ` · ${x.categoria}` : ""}{x.observacao ? ` · ${x.observacao}` : ""}</div>
+            {x.status === "pago" && <div className="muted">{brl(x.valor_baixa)} {tipo === "pagar" ? "saíram de" : "entraram em"} {fin.contas.find(c => c.id === x.conta_id)?.nome || "conta"}{Number(x.valor_baixa) !== Number(x.valor) ? ` (valor da conta: ${brl(x.valor)})` : ""}</div>}
+          </div>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+            <b style={{ fontSize: 16 }}>{brl(x.status === "pago" ? x.valor_baixa : x.valor)}</b>
+            <Pill cls={s.cls}>{s.txt}</Pill>
+            {x.status === "aberto" ? <button className="btn sm primary" onClick={() => abrirBaixa(x)}>{T.acao}</button> : <button className="btn sm" onClick={() => estornar(x)}>Desfazer baixa</button>}
+            <button className="btn sm" aria-label="Editar" onClick={() => editar(x)}><Pencil size={14} /></button>
+            {x.status === "aberto" && <button className="btn sm" aria-label="Excluir" onClick={() => excluir(x)}><Trash2 size={14} /></button>}
+          </div>
+        </div>); })}
+      {lista.length > 0 && <p className="muted" style={{ textAlign: "right" }}>{plural(lista.length, "conta", "contas")} · total {brl(soma(lista, filtro === "pagas" ? "valor_baixa" : "valor"))}</p>}
+
+      {form && <Modal titulo={form.id ? "Editar conta" : T.novo} onClose={() => setForm(null)} onSubmit={salvar} erro={erro} busy={busy}>
+        <label>Descrição<input value={form.descricao} onChange={e => setForm({ ...form, descricao: e.target.value })} placeholder={tipo === "pagar" ? "Ex.: Energia, aluguel, tecido..." : "Ex.: Pedido 123, serviço..."} autoFocus /></label>
+        <label>{T.pessoa}<input value={form.pessoa} onChange={e => setForm({ ...form, pessoa: e.target.value })} /></label>
+        <div className="g2">
+          <label>Valor (R$){form.pago && <span className="muted"> — desfaça a baixa para mudar</span>}<input inputMode="decimal" value={form.valor} disabled={form.pago} onChange={e => setForm({ ...form, valor: e.target.value })} /></label>
+          <label>{form.id || form.modo === "uma" ? "Vencimento" : "Primeiro vencimento"}<input type="date" value={form.vencimento} onChange={e => setForm({ ...form, vencimento: e.target.value })} /></label>
+        </div>
+        {!form.id && <div className="g2">
+          <label>Como lançar<select value={form.modo} onChange={e => setForm({ ...form, modo: e.target.value })}><option value="uma">Uma vez só</option><option value="parcelado">Parcelado (divide o valor)</option><option value="mensal">Repete todo mês (mesmo valor)</option></select></label>
+          {form.modo !== "uma" && <label>Quantas vezes<input type="number" min="2" max="120" value={form.qtd} onChange={e => setForm({ ...form, qtd: e.target.value })} /></label>}
+        </div>}
+        {previa && <div style={{ background: "#f7f9ff", borderRadius: 8, padding: 10, fontSize: 14 }}>{previa}</div>}
+        <label>Categoria (opcional)<input list="fcat" value={form.categoria} onChange={e => setForm({ ...form, categoria: e.target.value })} /><datalist id="fcat">{categorias.map(c => <option key={c} value={c} />)}</datalist></label>
+        <label>Observação (opcional)<input value={form.obs} onChange={e => setForm({ ...form, obs: e.target.value })} /></label>
+      </Modal>}
+
+      {baixa && <Modal titulo={`${T.acao}: ${baixa.x.descricao}`} onClose={() => setBaixa(null)} onSubmit={confirmarBaixa} erro={erro} busy={busy} salvar={`Confirmar ${tipo === "pagar" ? "pagamento" : "recebimento"}`}>
+        <div className="muted">Valor da conta: <b>{brl(baixa.x.valor)}</b> · vence {fmtData(baixa.x.vencimento)}</div>
+        <label>{tipo === "pagar" ? "Saiu de qual conta?" : "Entrou em qual conta?"}
+          <select value={baixa.conta_id} onChange={e => setBaixa({ ...baixa, conta_id: e.target.value })}>{contasAtivas.map(c => <option key={c.id} value={c.id}>{c.nome} — saldo {brl(fin.saldo.get(c.id) || 0)}</option>)}</select></label>
+        <div className="g2">
+          <label>{tipo === "pagar" ? "Valor pago (R$)" : "Valor recebido (R$)"}<input inputMode="decimal" value={baixa.valor} onChange={e => setBaixa({ ...baixa, valor: e.target.value })} autoFocus /></label>
+          <label>Data<input type="date" value={baixa.data} onChange={e => setBaixa({ ...baixa, data: e.target.value })} /></label>
+        </div>
+        {vb > 0 && cb && <div style={{ background: saldoApos < 0 ? "#fef2f2" : "#f7f9ff", borderRadius: 8, padding: 10, fontSize: 14 }}>
+          Saldo de <b>{cb.nome}</b>: {brl(fin.saldo.get(cb.id) || 0)} → <b>{brl(saldoApos)}</b>{saldoApos < 0 && " (ficará negativo)"}
+          {vb !== Number(baixa.x.valor) && <div className="muted">Valor diferente do da conta ({brl(baixa.x.valor)}): juros ou desconto ficam registrados no valor pago.</div>}
+        </div>}
+      </Modal>}
+    </div>
+  );
+}
+
+// ---------- Contas e saldos ----------
+function Contas({ fin }) {
+  const [form, setForm] = useState(null); const [ext, setExt] = useState(null); const [erro, setErro] = useState(""); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState("");
+  const total = fin.contas.reduce((s, c) => s + (fin.saldo.get(c.id) || 0), 0);
+  function nova() { setErro(""); setForm({ nome: "", tipo: "banco", saldo: "", obs: "", ativa: true }); }
+  function editar(c) { setErro(""); setForm({ id: c.id, nome: c.nome, tipo: c.tipo, saldo: String(c.saldo_inicial).replace(".", ","), obs: c.observacao || "", ativa: c.ativa }); }
+  async function salvar() {
+    if (!form.nome.trim()) return setErro("Informe o nome da conta.");
+    const neg = form.saldo.trim().startsWith("-"), pm = form.saldo.trim() === "" ? 0 : parseMoney(form.saldo.replace(/^-/, ""));
+    if (pm == null) return setErro("Saldo inicial inválido.");
+    const sv = neg ? -pm : pm;
+    const dados = { nome: form.nome.trim(), tipo: form.tipo, saldo_inicial: sv, observacao: form.obs.trim() || null, ativa: form.ativa };
+    setBusy(true);
+    const { error } = form.id ? await supabase.from("fin_contas").update(dados).eq("id", form.id) : await supabase.from("fin_contas").insert({ ...dados, empresa_id: fin.empresa_id });
+    setBusy(false); if (error) return setErro(error.code === "23505" ? "Já existe uma conta com esse nome." : error.message);
+    setForm(null); setMsg(form.id ? "Conta atualizada." : "Conta criada."); fin.recarregar();
+  }
+  async function excluir(c) {
+    if (!confirm(`Excluir a conta "${c.nome}"?`)) return;
+    const { error } = await supabase.from("fin_contas").delete().eq("id", c.id);
+    if (error) return setMsg(error.code === "23503" ? "Esta conta já tem movimentações. Em vez de excluir, edite e desmarque “conta ativa”." : error.message);
+    setMsg("Conta excluída."); fin.recarregar();
+  }
+  async function abrirExtrato(c) {
+    setExt({ c, mov: null });
+    const { data, error } = await supabase.from("fin_movimentos").select("*").eq("conta_id", c.id).order("data", { ascending: false }).order("created_at", { ascending: false }).limit(300);
+    setExt({ c, mov: data || [], erro: error ? error.message : "" });
+  }
+  return (
+    <div>
+      <div className="kpis" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))" }}><Kpi t="Saldo total" v={brl(total)} s={`${plural(fin.contas.length, "conta", "contas")}`} c={total < 0 ? "verm" : "verd"} /></div>
+      {msg && <div className="alerta" role="status" style={{ borderColor: "#16a34a", background: "#f0fdf4" }}><span>{msg}</span><button className="btn sm" onClick={() => setMsg("")}>Ok</button></div>}
+      <div className="row" style={{ marginBottom: 10 }}><button className="btn primary" onClick={nova}><Plus size={14} /> Nova conta</button></div>
+      <p className="muted" style={{ marginTop: 0 }}>Cada conta é um lugar onde você guarda dinheiro (banco, caixa da empresa, poupança...). O saldo muda sozinho quando você dá baixa numa conta a pagar ou a receber.</p>
+      {fin.contas.length === 0 && <p className="muted">Nenhuma conta cadastrada. Crie a primeira para começar.</p>}
+      {fin.contas.map(c => { const s = fin.saldo.get(c.id) || 0; const I = ICONE[c.tipo] || Wallet; return (
+        <div className="item" key={c.id} style={{ opacity: c.ativa ? 1 : 0.6 }}>
+          <div style={{ minWidth: 180, flex: 1 }}><b style={{ display: "flex", alignItems: "center", gap: 6 }}><I size={16} /> {c.nome}</b>
+            <div className="muted">{TIPOS_CONTA[c.tipo]}{!c.ativa ? " · inativa" : ""} · saldo inicial {brl(c.saldo_inicial)}{c.observacao ? ` · ${c.observacao}` : ""}</div></div>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+            <b style={{ fontSize: 18, color: s < 0 ? "#b42318" : "#14213d" }}>{brl(s)}</b>
+            <button className="btn sm" onClick={() => abrirExtrato(c)}><ListOrdered size={14} /> Extrato</button>
+            <button className="btn sm" aria-label="Editar" onClick={() => editar(c)}><Pencil size={14} /></button>
+            <button className="btn sm" aria-label="Excluir" onClick={() => excluir(c)}><Trash2 size={14} /></button>
+          </div>
+        </div>); })}
+
+      {form && <Modal titulo={form.id ? "Editar conta" : "Nova conta"} onClose={() => setForm(null)} onSubmit={salvar} erro={erro} busy={busy}>
+        <label>Nome<input value={form.nome} onChange={e => setForm({ ...form, nome: e.target.value })} placeholder="Ex.: Banco do Brasil, Caixa da empresa" autoFocus /></label>
+        <div className="g2">
+          <label>Tipo<select value={form.tipo} onChange={e => setForm({ ...form, tipo: e.target.value })}>{Object.entries(TIPOS_CONTA).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
+          <label>Saldo inicial (R$)<input inputMode="decimal" value={form.saldo} onChange={e => setForm({ ...form, saldo: e.target.value })} placeholder="0,00" /></label>
+        </div>
+        <div className="muted" style={{ fontSize: 13 }}>Saldo inicial é quanto já tem na conta hoje, antes de lançar as baixas aqui.</div>
+        <label>Observação (opcional)<input value={form.obs} onChange={e => setForm({ ...form, obs: e.target.value })} /></label>
+        {form.id && <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" checked={form.ativa} onChange={e => setForm({ ...form, ativa: e.target.checked })} style={{ width: 18, height: 18 }} /> Conta ativa (aparece na hora de dar baixa)</label>}
+      </Modal>}
+
+      {ext && <Modal titulo={`Extrato — ${ext.c.nome}`} onClose={() => setExt(null)}>
+        {ext.erro && <div className="err">{ext.erro}</div>}
+        {!ext.mov ? <span className="muted">Carregando...</span> : <>
+          <div className="muted">Saldo atual: <b>{brl(fin.saldo.get(ext.c.id) || 0)}</b> · saldo inicial {brl(ext.c.saldo_inicial)}</div>
+          {ext.mov.length === 0 ? <p className="muted">Nenhuma movimentação ainda.</p> :
+            <div style={{ overflowX: "auto" }}><table><thead><tr><th>Data</th><th>Descrição</th><th style={{ textAlign: "right" }}>Valor</th></tr></thead>
+              <tbody>{ext.mov.map(m => <tr key={m.id}><td>{fmtData(m.data)}</td><td>{m.descricao}</td><td style={{ textAlign: "right", color: m.tipo === "entrada" ? "#166534" : "#b42318" }}>{m.tipo === "entrada" ? "+" : "−"}{brl(m.valor)}</td></tr>)}</tbody></table></div>}
+        </>}
+      </Modal>}
+    </div>
+  );
+}

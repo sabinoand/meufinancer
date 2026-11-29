@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
-import { Home, Building2, Users, LogOut, Clock, Hourglass, ClipboardList, CalendarDays, Package, Layers, FileText, Warehouse, PackagePlus, Bell, Ruler, Truck, UserCheck, Search, ChevronRight, ShieldCheck } from "lucide-react";
+import { Home, Building2, Users, LogOut, Clock, Hourglass, ClipboardList, CalendarDays, Package, Layers, FileText, Warehouse, PackagePlus, Bell, Ruler, Truck, UserCheck, Search, ChevronRight, ShieldCheck, Wallet } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
 import Auth from "./Auth.jsx";
 import { ConviteSenha, LinkGerado, chamarConvite } from "./Convite.jsx";
@@ -12,12 +12,15 @@ import Carregamento from "./Carregamento.jsx";
 import Solicitacoes from "./Solicitacoes.jsx";
 import FichasTecnicas from "./FichasTecnicas.jsx";
 import Rh from "./Rh.jsx";
+import Financeiro from "./Financeiro.jsx";
 import { SECOES } from "./secoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.31.5";
+const VERSION = "0.32.0";
 const NOVIDADES = [
+  "Novo módulo Financeiro: contas a pagar e a receber com baixa que atualiza o saldo na hora, e saldo total e por conta (banco, caixa, poupança).",
   "Baú/sider: o último andar pode usar caixas deitadas para aproveitar a altura que sobra.",
+  "Montagem manual: sempre dá para colocar a caixa deitada (botão \"Girar ou deitar\").",
   "Carregamento (edição): Ctrl+clique marca caixa por caixa; Ctrl+C copia, Ctrl+V cola, Ctrl+A seleciona tudo, Delete apaga, Ctrl+Z desfaz.",
   "Carregamento com mais de um tipo de caixa: cada tipo ocupa um bloco do fundo à porta (sequência de descarga), com camadas em pé/deitadas e opções de ordem.",
   "Carregamento: agora mostra várias opções de montagem (camadas em pé e deitadas) para você escolher. No baú, 240 de 240 caixas.",
@@ -186,6 +189,7 @@ function Shell({ perfil, onPerfil, abrirLegal }) {
   if (almox || admin) add("almoxarifado", "Almoxarifado", "Itens, entradas, saídas e notas fiscais", Warehouse, "mat");
   if (perfil.papel === "fornecedor" || almox || admin) add("solicitacoes", "Solicitações", "Coletas e entregas de material", PackagePlus, "mat", novas);
   if (perfil.papel === "fornecedor") add("rh", "RH", "Equipe, ponto, EPI, vales e 13º", UserCheck, "pes");
+  if (perfil.papel === "fornecedor") add("financeiro", "Financeiro", "Contas a pagar, a receber e saldos", Wallet, "fin");
   if (admin) { add("empresas", "Empresas", "Terceirizadas cadastradas", Building2, "adm"); add("usuarios", "Usuários", "Acessos e permissões", Users, "adm"); add("privacidade", "Privacidade", "Pedidos dos usuários sobre seus dados", ShieldCheck, "adm", pedPriv); }
   const atual = itens.find(i => i.id === aba);
   const [secs, setSecs] = useState({});
@@ -220,6 +224,7 @@ function Shell({ perfil, onPerfil, abrirLegal }) {
         {aba === "fichas" && perfil.papel === "fornecedor" && <FichasTecnicas perfil={perfil} secao={secAtual} />}
         {aba === "carregamento" && perfil.papel === "fornecedor" && <Carregamento perfil={perfil} secao={secAtual} irPara={irSecao} />}
         {aba === "rh" && perfil.papel === "fornecedor" && <Rh perfil={perfil} secao={secAtual} irPara={irSecao} />}
+        {aba === "financeiro" && perfil.papel === "fornecedor" && <Financeiro perfil={perfil} secao={secAtual} irPara={irSecao} />}
         {aba === "almoxarifado" && (almox || admin) && <Almoxarifado perfil={perfil} secao={secAtual} />}
         {aba === "solicitacoes" && <Solicitacoes perfil={perfil} onMudou={atualizarNovas} />}
         {aba === "empresas" && admin && <Empresas />}
@@ -237,6 +242,7 @@ function Shell({ perfil, onPerfil, abrirLegal }) {
         {aba === "fichas" && perfil.papel === "fornecedor" && <FichasTecnicas perfil={perfil} secao={secAtual} />}
         {aba === "carregamento" && perfil.papel === "fornecedor" && <Carregamento perfil={perfil} secao={secAtual} irPara={irSecao} />}
         {aba === "rh" && perfil.papel === "fornecedor" && <Rh perfil={perfil} secao={secAtual} irPara={irSecao} />}
+        {aba === "financeiro" && perfil.papel === "fornecedor" && <Financeiro perfil={perfil} secao={secAtual} irPara={irSecao} />}
         {aba === "almoxarifado" && (almox || admin) && <Almoxarifado perfil={perfil} secao={secAtual} />}
         {aba === "solicitacoes" && <Solicitacoes perfil={perfil} onMudou={atualizarNovas} />}
         {aba === "empresas" && admin && <Empresas />}
@@ -260,6 +266,7 @@ const GRUPOS = {
   ped: { nome: "Pedidos e entregas", c1: "#4f8cff", c2: "#1747e6" },
   mat: { nome: "Material e estoque", c1: "#2dd4ee", c2: "#0e7fb5" },
   pes: { nome: "Pessoas", c1: "#a78bfa", c2: "#6d3fe0" },
+  fin: { nome: "Financeiro", c1: "#34d399", c2: "#0f9d6b" },
   adm: { nome: "Administração", c1: "#94a3b8", c2: "#475569" }
 };
 const STAR_PTS = "16.00,3.00 19.70,11.90 29.31,12.67 21.99,18.95 24.23,28.33 16.00,23.30 7.77,28.33 10.01,18.95 2.69,12.67 12.30,11.90";

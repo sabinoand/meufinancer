@@ -411,7 +411,7 @@ export default function Carregamento({ perfil, secao, irPara }) {
   const tAdd = tiposP.find(q => q.id === tipoAdd) || null;
   function tipoPadrao() { return (pedido.find(p => p.tipoId && manual && manual.filter(c => c.tipo.id === p.tipoId).length < p.qtd) || pedido[0] || {}).tipoId || (tiposP[0] && tiposP[0].id) || ""; }
   // caixa transparente: onde ficaria a caixa se o ponteiro fosse solto agora
-  const oris = tAdd ? orientacoes(tAdd) : [];
+  const oris = tAdd ? orientacoes({ ...tAdd, deitar: true }) : [];
   const oriAtual = () => oris[ori % oris.length];
   function calcUm(p) {
     if (!tAdd || !camPlan || !manual) return null;
