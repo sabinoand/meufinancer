@@ -16,8 +16,9 @@ import Financeiro from "./Financeiro.jsx";
 import { SECOES } from "./secoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.32.3";
+const VERSION = "0.32.4";
 const NOVIDADES = [
+  "Nova tela de entrada: vidro sobre fundo azul, com estrelas e formas que se movem (respeita \"reduzir movimento\" do aparelho).",
   "Novo módulo Financeiro: contas a pagar e a receber com baixa que atualiza o saldo na hora, e saldo total e por conta (banco, caixa, poupança).",
   "Baú/sider: o último andar pode usar caixas deitadas para aproveitar a altura que sobra.",
   "Montagem manual: sempre dá para colocar a caixa deitada (botão \"Girar ou deitar\").",

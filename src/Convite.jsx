@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { supabase } from "./supabaseClient.js";
-import { TERMOS_VERSAO, RodapeLegal } from "./Legal.jsx";
+import { TERMOS_VERSAO } from "./Legal.jsx";
+import TelaVidro, { MarcaViva } from "./FundoLogin.jsx";
 
 // Chama a função segura do servidor (só administrador). Devolve { link, email, nome, user_id }.
 export async function chamarConvite(body) {
@@ -62,9 +63,9 @@ export function ConviteSenha({ hash, tipo, abrirLegal }) {
   }
 
   return (
-    <div className="auth-wrap">
-      <form className="card auth" onSubmit={enviar}>
-        <img src="/logo.jpg" alt="GestCel — Gestão de Parceiros" style={{ width: "100%", borderRadius: 10 }} />
+    <TelaVidro abrirLegal={abrirLegal}>
+      <form className="auth tv-cartao" onSubmit={enviar}>
+        <MarcaViva />
         <h2 style={{ margin: 0 }}>{novo ? "Bem-vindo! Defina sua senha" : "Defina a nova senha"}</h2>
         <p className="muted" style={{ margin: 0 }}>Mínimo de 8 caracteres, com letra minúscula, maiúscula e número.</p>
         <label>Nova senha<input type="password" value={senha} onChange={e => setSenha(e.target.value)} autoComplete="new-password" /></label>
@@ -78,7 +79,6 @@ export function ConviteSenha({ hash, tipo, abrirLegal }) {
         {msg && <div className="err" role="alert">{msg}</div>}
         <button className="btn primary" disabled={busy}>{busy ? "Salvando..." : "Salvar senha e entrar"}</button>
       </form>
-      <RodapeLegal abrir={abrirLegal} />
-    </div>
+    </TelaVidro>
   );
 }

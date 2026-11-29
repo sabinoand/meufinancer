@@ -1,6 +1,8 @@
 import { useState } from "react";
+import { User, Lock, Eye, EyeOff, Mail } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
-import { TERMOS_VERSAO, RodapeLegal } from "./Legal.jsx";
+import { TERMOS_VERSAO } from "./Legal.jsx";
+import TelaVidro, { MarcaViva } from "./FundoLogin.jsx";
 
 const toEmail = (u) => `${u}@gestao.app`;
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -15,6 +17,7 @@ export default function Auth({ abrirLegal }) {
   const [password, setPassword] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [ver, setVer] = useState(false);
 
   async function submit(e) {
     e.preventDefault();
@@ -50,18 +53,18 @@ export default function Auth({ abrirLegal }) {
   }
 
   return (
-    <div className="auth-wrap">
-      <form className="card auth" onSubmit={submit}>
-        <img src="/logo.jpg" alt="GestCel — Gestão de Parceiros" style={{ width: "100%", borderRadius: 10 }} />
-        <p className="muted">{mode === "login" ? "Entre com seu usuário ou e-mail e a senha" : "Crie sua conta — o administrador precisa liberar seu acesso"}</p>
+    <TelaVidro abrirLegal={abrirLegal}>
+      <form className="auth tv-cartao" onSubmit={submit}>
+        <MarcaViva />
         {mode === "signup" && (
-          <label>Nome<input value={nome} onChange={e => setNome(e.target.value)} autoComplete="name" /></label>
+          <div className="tv-campo"><User size={20} aria-hidden="true" /><input value={nome} onChange={e => setNome(e.target.value)} autoComplete="name" placeholder="Seu nome" aria-label="Nome" /></div>
         )}
-        <label>{mode === "login" ? "Usuário ou e-mail" : "Usuário"}<input value={username} onChange={e => setUsername(e.target.value)} autoCapitalize="none" autoComplete="username" /></label>
+        <div className="tv-campo"><User size={20} aria-hidden="true" /><input value={username} onChange={e => setUsername(e.target.value)} autoCapitalize="none" autoComplete="username" placeholder={mode === "login" ? "Usuário ou e-mail" : "Usuário"} aria-label={mode === "login" ? "Usuário ou e-mail" : "Usuário"} /></div>
         {mode === "signup" && (
-          <label>E-mail (opcional)<input type="email" value={emailCad} onChange={e => setEmailCad(e.target.value)} autoCapitalize="none" autoComplete="email" placeholder="para entrar também pelo e-mail" /></label>
+          <div className="tv-campo"><Mail size={20} aria-hidden="true" /><input type="email" value={emailCad} onChange={e => setEmailCad(e.target.value)} autoCapitalize="none" autoComplete="email" placeholder="E-mail (opcional)" aria-label="E-mail (opcional)" /></div>
         )}
-        <label>Senha<input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete={mode === "login" ? "current-password" : "new-password"} /></label>
+        <div className="tv-campo"><Lock size={20} aria-hidden="true" /><input type={ver ? "text" : "password"} value={password} onChange={e => setPassword(e.target.value)} autoComplete={mode === "login" ? "current-password" : "new-password"} placeholder="Senha" aria-label="Senha" />
+          <button type="button" className="tv-olho" onClick={() => setVer(v => !v)} aria-label={ver ? "Esconder a senha" : "Mostrar a senha"}>{ver ? <EyeOff size={18} /> : <Eye size={18} />}</button></div>
         {mode === "signup" && (
           <label className="row" style={{ flexDirection: "row", alignItems: "flex-start", gap: 8, fontSize: 14 }}>
             <input type="checkbox" checked={aceito} onChange={e => setAceito(e.target.checked)} style={{ marginTop: 3 }} />
@@ -70,9 +73,8 @@ export default function Auth({ abrirLegal }) {
         )}
         {msg && <div className="err" role="alert">{msg}</div>}
         <button className="btn primary" disabled={busy}>{busy ? "Aguarde..." : mode === "login" ? "Entrar" : "Criar conta"}</button>
-        <p className="muted" style={{ margin: 0, fontSize: 13 }}>Ainda não tem acesso? Peça um convite ao administrador.</p>
+        <p className="tv-rodape-cartao">{mode === "login" ? "Ainda não tem acesso? Peça um convite ao administrador." : "Crie sua conta — o administrador precisa liberar seu acesso."}</p>
       </form>
-      <RodapeLegal abrir={abrirLegal} />
-    </div>
+    </TelaVidro>
   );
 }
