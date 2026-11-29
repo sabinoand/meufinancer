@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, Pencil, Trash2, Wallet, Landmark, PiggyBank, Banknote, ListOrdered } from "lucide-react";
+import { Plus, Pencil, Trash2, FileText, Wallet, Landmark, PiggyBank, Banknote, ListOrdered } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
 import { Estilos, Kpi, Pill, Modal, brl, parseMoney, fmtData, hoje, diasEntre, addMeses, buscarTudo } from "./rhLib.jsx";
 import { tituloSecao } from "./secoes.js";
 
-const TIPOS_CONTA = { banco: "Banco", caixa: "Dinheiro em caixa", poupanca: "Poupança / reserva", outro: "Outro" };
-const ICONE = { banco: Landmark, caixa: Banknote, poupanca: PiggyBank, outro: Wallet };
+const TIPOS_CONTA = { banco: "Banco", caixa: "Dinheiro vivo (caixa)", cheque: "Cheques em mãos", poupanca: "Poupança / reserva", outro: "Outro" };
+const FORMAS = { dinheiro: "Dinheiro", pix: "Pix", cartao: "Cartão", cheque: "Cheque", outro: "Outro" };
+const ICONE = { banco: Landmark, caixa: Banknote, cheque: FileText, poupanca: PiggyBank, outro: Wallet };
 const R = { // textos de cada lado
   pagar: { titulo: "Contas a pagar", novo: "Nova conta a pagar", acao: "Pagar", feito: "Paga", feitoPl: "Pagas", pessoa: "Fornecedor (quem vai receber)", sinal: "−", cor: "verm" },
   receber: { titulo: "Contas a receber", novo: "Nova conta a receber", acao: "Receber", feito: "Recebida", feitoPl: "Recebidas", pessoa: "Cliente (quem vai pagar)", sinal: "+", cor: "verd" },
@@ -135,7 +136,7 @@ function Titulos({ fin, tipo, irPara }) {
   const contasAtivas = fin.contas.filter(c => c.ativa);
 
   function novo() { setErro(""); setForm({ tipo, descricao: "", pessoa: "", valor: "", vencimento: h, categoria: "", obs: "", modo: "uma", qtd: "2" }); }
-  function editar(x) { setErro(""); setForm({ id: x.id, tipo, pago: x.status === "pago", descricao: x.descricao, pessoa: x.pessoa || "", valor: String(x.valor).replace(".", ","), vencimento: x.vencimento || "", categoria: x.categoria || "", obs: x.observacao || "", modo: "uma", qtd: "1", conta_id: x.conta_id || "", data_baixa: x.data_baixa || "", valor_baixa: x.valor_baixa != null ? String(x.valor_baixa).replace(".", ",") : "" }); }
+  function editar(x) { setErro(""); setForm({ id: x.id, tipo, pago: x.status === "pago", descricao: x.descricao, pessoa: x.pessoa || "", valor: String(x.valor).replace(".", ","), vencimento: x.vencimento || "", categoria: x.categoria || "", obs: x.observacao || "", modo: "uma", qtd: "1", conta_id: x.conta_id || "", forma: x.forma || "", data_baixa: x.data_baixa || "", valor_baixa: x.valor_baixa != null ? String(x.valor_baixa).replace(".", ",") : "" }); }
   async function salvar() {
     const valor = parseMoney(form.valor || ""); const n = form.modo === "uma" ? 1 : parseInt(form.qtd, 10);
     if (!form.descricao.trim()) return setErro("Informe a descrição."); if (!valor || valor <= 0) return setErro("Informe o valor.");
@@ -147,8 +148,8 @@ function Titulos({ fin, tipo, irPara }) {
       if (!error && form.pago) {
         const orig = fin.titulos.find(q => q.id === form.id), vb = parseMoney(form.valor_baixa || "");
         if (!vb || vb <= 0 || !form.data_baixa || !form.conta_id) { setBusy(false); return setErro("Confira a conta, a data e o valor da baixa."); }
-        if (orig && (orig.conta_id !== form.conta_id || orig.data_baixa !== form.data_baixa || Number(orig.valor_baixa) !== vb))
-          ({ error } = await supabase.rpc("fin_mudar_baixa", { p_titulo: form.id, p_conta: form.conta_id, p_data: form.data_baixa, p_valor: vb }));
+        if (orig && (orig.conta_id !== form.conta_id || (orig.forma || "") !== form.forma || orig.data_baixa !== form.data_baixa || Number(orig.valor_baixa) !== vb))
+          ({ error } = await supabase.rpc("fin_mudar_baixa", { p_titulo: form.id, p_conta: form.conta_id, p_data: form.data_baixa, p_valor: vb, p_forma: form.forma || null }));
       }
     } else {
       const cent = Math.round(valor * 100), b = Math.floor(cent / n);
@@ -166,12 +167,12 @@ function Titulos({ fin, tipo, irPara }) {
     if (!contasAtivas.length) return setMsg("Cadastre uma conta (banco ou caixa) em “Contas e saldos” antes de dar baixa.");
     const ultima = [...feitas].sort((a, b) => b.data_baixa.localeCompare(a.data_baixa))[0];
     const conta = contasAtivas.find(c => ultima && c.id === ultima.conta_id) || contasAtivas[0];
-    setBaixa({ x, conta_id: conta.id, data: h, valor: String(x.valor).replace(".", ",") });
+    setBaixa({ x, conta_id: conta.id, data: h, valor: String(x.valor).replace(".", ","), forma: (ultima && ultima.forma) || "pix" });
   }
   async function confirmarBaixa() {
     const v = parseMoney(baixa.valor || ""); if (!v || v <= 0) return setErro("Informe o valor."); if (!baixa.data) return setErro("Informe a data.");
     setBusy(true);
-    const { error } = await supabase.rpc("fin_baixar", { p_titulo: baixa.x.id, p_conta: baixa.conta_id, p_data: baixa.data, p_valor: v });
+    const { error } = await supabase.rpc("fin_baixar", { p_titulo: baixa.x.id, p_conta: baixa.conta_id, p_data: baixa.data, p_valor: v, p_forma: baixa.forma });
     setBusy(false); if (error) return setErro(error.message);
     const c = fin.contas.find(c => c.id === baixa.conta_id);
     setBaixa(null); setMsg(`${tipo === "pagar" ? "Pagamento" : "Recebimento"} de ${brl(v)} registrado em ${c ? c.nome : "conta"}. O saldo já foi atualizado.`); fin.recarregar();
@@ -214,7 +215,7 @@ function Titulos({ fin, tipo, irPara }) {
           <div style={{ minWidth: 190, flex: 1 }}>
             <b>{x.descricao}</b>
             <div className="muted">{x.vencimento ? `Vence ${fmtData(x.vencimento)}` : "Sem data de vencimento"}{x.pessoa ? ` · ${x.pessoa}` : ""}{x.categoria ? ` · ${x.categoria}` : ""}{x.observacao ? ` · ${x.observacao}` : ""}</div>
-            {x.status === "pago" && <div className="muted">{brl(x.valor_baixa)} {tipo === "pagar" ? "saíram de" : "entraram em"} {fin.contas.find(c => c.id === x.conta_id)?.nome || "conta"}{Number(x.valor_baixa) !== Number(x.valor) ? ` (valor da conta: ${brl(x.valor)})` : ""}</div>}
+            {x.status === "pago" && <div className="muted">{brl(x.valor_baixa)} {tipo === "pagar" ? "saíram de" : "entraram em"} {fin.contas.find(c => c.id === x.conta_id)?.nome || "conta"}{x.forma ? ` · ${FORMAS[x.forma]}` : ""}{Number(x.valor_baixa) !== Number(x.valor) ? ` (valor da conta: ${brl(x.valor)})` : ""}</div>}
           </div>
           <div className="row" style={{ gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
             <b style={{ fontSize: 16 }}>{brl(x.status === "pago" ? x.valor_baixa : x.valor)}</b>
@@ -241,6 +242,7 @@ function Titulos({ fin, tipo, irPara }) {
         {form.pago && <div style={{ border: "1px solid #dbe3f5", borderRadius: 10, padding: 10, display: "grid", gap: 8, background: "#f7f9ff" }}>
           <b style={{ fontSize: 14 }}>{tipo === "pagar" ? "De qual conta saiu o dinheiro" : "Para qual conta foi o dinheiro"}</b>
           <label>Conta<select value={form.conta_id} onChange={e => setForm({ ...form, conta_id: e.target.value })}>{fin.contas.filter(c => c.ativa || c.id === form.conta_id).map(c => <option key={c.id} value={c.id}>{c.nome} — saldo {brl(fin.saldo.get(c.id) || 0)}</option>)}</select></label>
+          <label>{tipo === "pagar" ? "Como foi pago?" : "Como foi recebido?"}<select value={form.forma} onChange={e => setForm({ ...form, forma: e.target.value })}><option value="">Não informado</option>{Object.entries(FORMAS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
           <div className="g2">
             <label>{tipo === "pagar" ? "Valor pago (R$)" : "Valor recebido (R$)"}<input inputMode="decimal" value={form.valor_baixa} onChange={e => setForm({ ...form, valor_baixa: e.target.value })} /></label>
             <label>Data da baixa<input type="date" value={form.data_baixa} onChange={e => setForm({ ...form, data_baixa: e.target.value })} /></label>
@@ -253,6 +255,9 @@ function Titulos({ fin, tipo, irPara }) {
 
       {baixa && <Modal titulo={`${T.acao}: ${baixa.x.descricao}`} onClose={() => setBaixa(null)} onSubmit={confirmarBaixa} erro={erro} busy={busy} salvar={`Confirmar ${tipo === "pagar" ? "pagamento" : "recebimento"}`}>
         <div className="muted">Valor da conta: <b>{brl(baixa.x.valor)}</b> {baixa.x.vencimento ? ` · vence ${fmtData(baixa.x.vencimento)}` : ""}</div>
+        <label>{tipo === "pagar" ? "Como foi pago?" : "Como foi recebido?"}
+          <select value={baixa.forma} onChange={e => { const f = e.target.value; const sug = f === "dinheiro" ? contasAtivas.find(c => c.tipo === "caixa") : f === "cheque" && tipo === "receber" ? contasAtivas.find(c => c.tipo === "cheque") : null; setBaixa({ ...baixa, forma: f, conta_id: sug ? sug.id : baixa.conta_id }); }}>
+            {Object.entries(FORMAS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
         <label>{tipo === "pagar" ? "Saiu de qual conta?" : "Entrou em qual conta?"}
           <select value={baixa.conta_id} onChange={e => setBaixa({ ...baixa, conta_id: e.target.value })}>{contasAtivas.map(c => <option key={c.id} value={c.id}>{c.nome} — saldo {brl(fin.saldo.get(c.id) || 0)}</option>)}</select></label>
         <div className="g2">
@@ -332,7 +337,7 @@ function Contas({ fin }) {
           <div className="muted">Saldo atual: <b>{brl(fin.saldo.get(ext.c.id) || 0)}</b> · saldo inicial {brl(ext.c.saldo_inicial)}</div>
           {ext.mov.length === 0 ? <p className="muted">Nenhuma movimentação ainda.</p> :
             <div style={{ overflowX: "auto" }}><table><thead><tr><th>Data</th><th>Descrição</th><th style={{ textAlign: "right" }}>Valor</th></tr></thead>
-              <tbody>{ext.mov.map(m => <tr key={m.id}><td>{fmtData(m.data)}</td><td>{m.descricao}</td><td style={{ textAlign: "right", color: m.tipo === "entrada" ? "#166534" : "#b42318" }}>{m.tipo === "entrada" ? "+" : "−"}{brl(m.valor)}</td></tr>)}</tbody></table></div>}
+              <tbody>{ext.mov.map(m => <tr key={m.id}><td>{fmtData(m.data)}</td><td>{m.descricao}{m.forma && <span className="muted"> · {FORMAS[m.forma]}</span>}</td><td style={{ textAlign: "right", color: m.tipo === "entrada" ? "#166534" : "#b42318" }}>{m.tipo === "entrada" ? "+" : "−"}{brl(m.valor)}</td></tr>)}</tbody></table></div>}
         </>}
       </Modal>}
     </div>
