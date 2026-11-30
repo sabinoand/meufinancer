@@ -5,7 +5,7 @@ import { mv, definirOculto, lerOculto, gravarOculto } from "./finPriv.js";
 import { Estilos, Kpi, Pill, Modal, parseMoney, fmtData, hoje, diasEntre, addMeses, buscarTudo } from "./rhLib.jsx";
 import { tituloSecao } from "./secoes.js";
 import { Categorias, Resultado, Repeticoes, CampoCategoria, nomeCategoria } from "./FinCategorias.jsx";
-import { Movimentacoes, Folha, Fluxo, Conciliar, Exportar } from "./FinMais.jsx";
+import { Movimentacoes, Fluxo, Conciliar, Exportar } from "./FinMais.jsx";
 import { Indicadores, Duplicatas } from "./FinPaineis.jsx";
 import Cheques from "./FinCheques.jsx";
 
@@ -63,7 +63,6 @@ export default function Financeiro({ perfil, secao, irPara }) {
       {sec === "indicadores" && <Indicadores {...p} />}
       {sec === "duplicatas" && <Duplicatas {...p} />}
       {sec === "cheques" && <Cheques {...p} />}
-      {sec === "folha" && <Folha {...p} />}
       {sec === "movimentos" && <Movimentacoes {...p} />}
       {sec === "fluxo" && <Fluxo {...p} />}
       {sec === "conciliar" && <Conciliar {...p} />}

@@ -90,53 +90,6 @@ export function Movimentacoes({ fin }) {
   );
 }
 
-// ---------- Folha de pagamento ----------
-export function Folha({ fin }) {
-  const h = hoje(); const ids = new Set(fin.recorrencias.filter(r => r.folha).map(r => r.id));
-  const abertos = fin.titulos.filter(x => x.status === "aberto" && ids.has(x.recorrencia_id) && x.vencimento);
-  const agora = abertos.filter(x => x.vencimento <= h).sort((a, b) => a.vencimento.localeCompare(b.vencimento));
-  const prox = abertos.filter(x => x.vencimento > h && diasEntre(h, x.vencimento) <= 15).sort((a, b) => a.vencimento.localeCompare(b.vencimento));
-  const pagoMes = fin.titulos.filter(x => x.status === "pago" && ids.has(x.recorrencia_id) && x.data_baixa.slice(0, 7) === h.slice(0, 7));
-  const [sel, setSel] = useState(null); const [pg, setPg] = useState(null); const [erro, setErro] = useState(""); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState("");
-  const marcados = sel || new Set(agora.map(x => x.id));
-  const ativas = fin.contas.filter(c => c.ativa), escolhidos = agora.filter(x => marcados.has(x.id));
-  const alternar = (id) => { const n = new Set(marcados); n.has(id) ? n.delete(id) : n.add(id); setSel(n); };
-  function abrir() { if (!ativas.length) return setMsg("Cadastre uma conta em “Contas e saldos” antes de pagar."); setErro(""); setPg({ conta: ativas.find(c => c.tipo === "caixa")?.id || ativas[0].id, forma: "dinheiro", data: h }); }
-  async function pagar() {
-    setBusy(true); let ok = 0, falha = "";
-    for (const x of escolhidos) { const { error } = await supabase.rpc("fin_baixar", { p_titulo: x.id, p_conta: pg.conta, p_data: pg.data, p_valor: x.valor, p_forma: pg.forma }); if (error) { falha = `${x.descricao}: ${error.message}`; break; } ok++; }
-    setBusy(false); if (falha) { setErro(`${ok} pago(s) antes do erro. ${falha}`); fin.recarregar(); return; }
-    setPg(null); setSel(null); setMsg(`${plural(ok, "pagamento registrado", "pagamentos registrados")} em ${nomeConta(fin, pg.conta)}. O saldo já foi atualizado.`); fin.recarregar();
-  }
-  const total = somar(escolhidos);
-  const Linha = ({ x, check }) => <div className="item" key={x.id} style={{ marginBottom: 6 }}>
-    <label style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 180 }}>{check && <input type="checkbox" checked={marcados.has(x.id)} onChange={() => alternar(x.id)} style={{ width: 18, height: 18 }} />}
-      <span><b>{x.descricao}</b><div className="muted">{x.vencimento === h ? "hoje" : fmtData(x.vencimento)}{x.vencimento < h ? ` · atrasado ${plural(diasEntre(x.vencimento, h), "dia", "dias")}` : ""}{x.pessoa ? ` · ${x.pessoa}` : ""}</div></span></label>
-    <b>{mv(x.valor)}</b></div>;
-  return (
-    <div>
-      <div className="kpis">
-        <Kpi t="Para pagar agora" v={mv(somar(agora))} s={plural(agora.length, "pagamento", "pagamentos")} c={agora.length ? "amar" : ""} /><Kpi t="Próximos 15 dias" v={mv(somar(prox))} s={plural(prox.length, "pagamento", "pagamentos")} /><Kpi t="Pago neste mês" v={mv(somar(pagoMes, "valor_baixa"))} s={plural(pagoMes.length, "pagamento", "pagamentos")} c="verd" />
-      </div>
-      {msg && <div className="alerta" role="status" style={{ borderColor: "#16a34a", background: "#f0fdf4" }}><span>{msg}</span><button className="btn sm" onClick={() => setMsg("")}>Ok</button></div>}
-      <h3 style={{ margin: "6px 0 8px", fontSize: 15 }}>Para pagar hoje ou atrasados</h3>
-      {agora.length === 0 ? <p className="muted">Nenhum pagamento de funcionário vencendo hoje.</p> : <>
-        {agora.map(x => <Linha key={x.id} x={x} check />)}
-        <div className="row" style={{ margin: "8px 0 16px", flexWrap: "wrap" }}><button className="btn primary" disabled={!escolhidos.length} onClick={abrir}><Check size={14} /> Pagar {escolhidos.length} selecionado{escolhidos.length === 1 ? "" : "s"} ({mv(total)})</button></div></>}
-      {prox.length > 0 && <><h3 style={{ margin: "6px 0 8px", fontSize: 15 }}>Próximos 15 dias</h3>{prox.map(x => <Linha key={x.id} x={x} />)}</>}
-      <h3 style={{ margin: "18px 0 6px", fontSize: 15 }}>Funcionários e regras de pagamento</h3>
-      <Repeticoes fin={fin} soFolha />
-      {pg && <Modal titulo="Pagar folha" onClose={() => setPg(null)} onSubmit={pagar} erro={erro} busy={busy} salvar={`Confirmar ${escolhidos.length} pagamento(s)`}>
-        <div className="muted">{plural(escolhidos.length, "pagamento", "pagamentos")} · total <b>{mv(total)}</b>. Cada um é pago pelo valor cadastrado.</div>
-        <label>Como foi pago?<select value={pg.forma} onChange={e => { const f = e.target.value; const c = f === "dinheiro" ? ativas.find(c => c.tipo === "caixa") : null; setPg({ ...pg, forma: f, conta: c ? c.id : pg.conta }); }}>{Object.entries(FORMAS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
-        <label>Saiu de qual conta?<select value={pg.conta} onChange={e => setPg({ ...pg, conta: e.target.value })}>{ativas.map(c => <option key={c.id} value={c.id}>{c.nome} — saldo {mv(fin.saldo.get(c.id) || 0)}</option>)}</select></label>
-        <label>Data do pagamento<input type="date" value={pg.data} onChange={e => setPg({ ...pg, data: e.target.value })} /></label>
-        {(fin.saldo.get(pg.conta) || 0) - total < 0 && <div style={{ background: "#fef2f2", borderRadius: 8, padding: 10, fontSize: 14 }}>O saldo de {nomeConta(fin, pg.conta)} ficará negativo ({mv((fin.saldo.get(pg.conta) || 0) - total)}).</div>}
-      </Modal>}
-    </div>
-  );
-}
-
 // ---------- Fluxo de caixa projetado ----------
 export function Fluxo({ fin }) {
   const h = hoje(); const [dias, setDias] = useState(60);

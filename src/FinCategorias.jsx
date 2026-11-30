@@ -274,7 +274,6 @@ export function Repeticoes({ fin, soFolha }) {
       {form && <Modal titulo={form.id ? "Editar repetição" : "Nova repetição"} onClose={() => setForm(null)} onSubmit={salvar} erro={erro} busy={busy}>
         {!form.id && !soFolha && <label>Tipo<select value={form.tipo} onChange={e => setForm({ ...form, tipo: e.target.value, categoria_id: "" })}><option value="pagar">Conta a pagar</option><option value="receber">Conta a receber</option></select></label>}
         <label>Descrição<input value={form.descricao} onChange={e => setForm({ ...form, descricao: e.target.value })} placeholder="Ex.: Quinzena do João, Salário da Maria" autoFocus /></label>
-        {form.tipo === "pagar" && !soFolha && <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" checked={!!form.folha} onChange={e => setForm({ ...form, folha: e.target.checked })} style={{ width: 18, height: 18 }} /> É pagamento de funcionário (aparece em “Folha de pagamento”)</label>}
         <label>{form.tipo === "pagar" ? "Quem recebe (opcional)" : "Quem paga (opcional)"}<input value={form.pessoa} onChange={e => setForm({ ...form, pessoa: e.target.value })} /></label>
         <label>Valor de cada vez (R$)<input inputMode="decimal" value={form.valor} onChange={e => setForm({ ...form, valor: e.target.value })} /></label>
         <CampoCategoria fin={fin} tipo={form.tipo} value={form.categoria_id} onChange={v => setForm({ ...form, categoria_id: v })} />

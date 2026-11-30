@@ -18,16 +18,18 @@ export default function RhFinanceiro({ rh, sub }) {
 }
 
 function Folha({ rh }) {
-  const [mes, setMes] = useState(hoje().slice(0, 7)); const [ponto, setPonto] = useState([]); const [erro, setErro] = useState("");
-  const dias = useMemo(() => diasDoMes(mes), [mes]); const [y, mo] = mes.split("-").map(Number);
-  useEffect(() => { let v = true; buscarTudo(() => supabase.from("rh_ponto").select("*").gte("data", dias[0]).lte("data", dias[dias.length - 1]).order("data").order("id")).then(r => v && setPonto(r)).catch(e => setErro(e.message)); return () => { v = false; }; }, [mes]);
+  const [mes, setMes] = useState(hoje().slice(0, 7)); const [per, setPer] = useState("mes"); const [ponto, setPonto] = useState([]); const [erro, setErro] = useState("");
+  const diasMes = useMemo(() => diasDoMes(mes), [mes]); const [y, mo] = mes.split("-").map(Number);
+  const dias = per === "q1" ? diasMes.slice(0, 15) : per === "q2" ? diasMes.slice(15) : diasMes;
+  useEffect(() => { let v = true; buscarTudo(() => supabase.from("rh_ponto").select("*").gte("data", diasMes[0]).lte("data", diasMes[diasMes.length - 1]).order("data").order("id")).then(r => v && setPonto(r)).catch(e => setErro(e.message)); return () => { v = false; }; }, [mes]);
   const mapa = useMemo(() => new Map(ponto.map(p => [p.funcionario_id + "|" + p.data, p])), [ponto]);
-  const lista = rh.funcs.filter(f => f.admissao.slice(0, 7) <= mes && (!f.demissao || f.demissao.slice(0, 7) >= mes));
+  const quinz = per !== "mes";
+  const lista = rh.funcs.filter(f => f.admissao.slice(0, 7) <= mes && (!f.demissao || f.demissao.slice(0, 7) >= mes) && (!quinz || f.pagamento === "quinzenal"));
   const comp = mes + "-01";
   const linhas = lista.map(f => {
-    const r = resumoPeriodo(f, dias, mapa, rh.aus); const sal = Number(f.salario || 0); const hora = sal / HORA_DIV;
-    const extras = (r.extras / 60) * hora * ADIC_EXTRA; const faltas = r.faltas * (sal / 30);
-    const vales = rh.parcelas.filter(p => p.funcionario_id === f.id && p.competencia === comp).reduce((s, p) => s + Number(p.valor), 0);
+    const r = resumoPeriodo(f, dias, mapa, rh.aus); const salMes = Number(f.salario || 0), hora = salMes / HORA_DIV; const sal = quinz ? salMes / 2 : salMes;
+    const extras = (r.extras / 60) * hora * ADIC_EXTRA; const faltas = r.faltas * (salMes / 30);
+    const vales = per === "q1" ? 0 : rh.parcelas.filter(p => p.funcionario_id === f.id && p.competencia === comp).reduce((s, p) => s + Number(p.valor), 0);
     return { f, r, sal, extras, faltas, vales, liq: sal + extras - faltas - vales };
   });
   const tot = (k) => linhas.reduce((s, l) => s + l[k], 0);
@@ -36,12 +38,14 @@ function Folha({ rh }) {
   return (
     <div>
       <div className="row" style={{ marginBottom: 10 }}><button className="btn sm" onClick={() => navMes(-1)}><ChevronLeft size={15} /></button><b style={{ minWidth: 130, textAlign: "center" }}>{MESES[mo - 1]} {y}</b><button className="btn sm" onClick={() => navMes(1)}><ChevronRight size={15} /></button></div>
+      <div className="chips">{[["mes", "Mês inteiro"], ["q1", "1ª quinzena (dia 1 a 15)"], ["q2", "2ª quinzena (dia 16 em diante)"]].map(([k, n]) => <button key={k} className={per === k ? "on" : ""} onClick={() => setPer(k)}>{n}</button>)}</div>
+      {quinz && <div className="muted" style={{ marginBottom: 8 }}>Só aparecem quem recebe a cada 15 dias. Cada quinzena paga metade do salário; faltas e horas extras são só dos dias da quinzena{per === "q2" ? "; os vales do mês são descontados nesta 2ª quinzena" : ""}.</div>}
       {erro && <div className="err">{erro}</div>}
       <div className="kpis"><Kpi t="Salários" v={brl(tot("sal"))} /><Kpi t="Horas extras (estimado)" v={brl(tot("extras"))} /><Kpi t="Descontos de faltas" v={brl(tot("faltas"))} c={tot("faltas") ? "verm" : ""} /><Kpi t="Vales a descontar" v={brl(tot("vales"))} /><Kpi t="Líquido estimado" v={brl(tot("liq"))} c="verd" /></div>
       {semSal > 0 && <div className="alerta"><span>{semSal} funcionário(s) sem salário cadastrado (edite em Funcionários).</span></div>}
-      {linhas.length === 0 ? <p className="muted">Nenhum funcionário com vínculo neste mês.</p> :
-        <div style={{ overflowX: "auto" }}><table><thead><tr><th>Funcionário</th><th>Salário</th><th>Extras</th><th>Faltas</th><th>Vales</th><th>Líquido est.</th></tr></thead>
-          <tbody>{linhas.map(({ f, r, sal, extras, faltas, vales, liq }) => <tr key={f.id}><td><b>{f.nome}</b></td><td>{f.salario == null ? "—" : brl(sal)}</td>
+      {linhas.length === 0 ? <p className="muted">{quinz ? "Nenhum funcionário quinzenal neste mês. Marque “A cada 15 dias” no cadastro do funcionário." : "Nenhum funcionário com vínculo neste mês."}</p> :
+        <div style={{ overflowX: "auto" }}><table><thead><tr><th>Funcionário</th><th>{quinz ? "Metade do salário" : "Salário"}</th><th>Extras</th><th>Faltas</th><th>Vales</th><th>Líquido est.</th></tr></thead>
+          <tbody>{linhas.map(({ f, r, sal, extras, faltas, vales, liq }) => <tr key={f.id}><td><b>{f.nome}</b>{!quinz && f.pagamento === "quinzenal" && <div className="muted">paga a cada 15 dias</div>}</td><td>{f.salario == null ? "—" : brl(sal)}</td>
             <td>{r.extras ? <>{brl(extras)}<div className="muted">{hm(r.extras)}</div></> : "—"}</td><td>{r.faltas ? <>−{brl(faltas)}<div className="muted">{r.faltas} dia(s)</div></> : "—"}</td>
             <td>{vales ? "−" + brl(vales) : "—"}</td><td><b>{brl(liq)}</b></td></tr>)}</tbody></table></div>}
       <p className="muted">Estimativa: hora = salário ÷ 220; extra com +50%; falta = salário ÷ 30 por dia. Não inclui INSS, IR, FGTS nem DSR — confira com sua contabilidade. As horas vêm do cartão de ponto e os vales das parcelas do mês.</p>

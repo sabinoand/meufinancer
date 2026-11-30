@@ -17,8 +17,9 @@ import Avisos, { Sino, useAvisos } from "./Avisos.jsx";
 import { SECOES } from "./secoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.35.0";
+const VERSION = "0.35.1";
 const NOVIDADES = [
+  "RH: funcionário pode receber a cada 15 dias; a Folha do mês ganhou a visão por quinzena (faltas, extras e vales). A folha de pagamento saiu do Financeiro.",
   "Financeiro: Indicadores no topo, Duplicatas por cliente/fornecedor, Cheques (carteira, compensação e ligação com contas), Fluxo por período (Ano › Mês › Dia) com barras e Pagar x Receber.",
   "Financeiro: dá para criar categoria (e grupo) na hora de lançar ou editar uma conta, sem sair da tela.",
   "Novo sino de Avisos no topo: novidades, andamento das solicitações de retirada e alertas de contas vencendo ou atrasadas.",
