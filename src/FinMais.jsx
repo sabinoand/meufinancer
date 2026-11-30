@@ -5,6 +5,7 @@ import { Kpi, Modal, parseMoney, fmtData, hoje, diasEntre, addDias } from "./rhL
 import { mv, FORMAS, somar, plural } from "./finPriv.js";
 import { xlsx, csv, baixar, imprimir } from "./finExport.js";
 import { nomeCategoria, Repeticoes, calcularResultado, CampoCategoria } from "./FinCategorias.jsx";
+import { Barras, FluxoPeriodo, serieFluxo, eventosFluxo, saldoTotal } from "./FinPaineis.jsx";
 
 const nomeConta = (fin, id) => fin.contas.find(c => c.id === id)?.nome || "conta";
 
@@ -140,50 +141,29 @@ export function Folha({ fin }) {
 export function Fluxo({ fin }) {
   const h = hoje(); const [dias, setDias] = useState(60);
   const d = useMemo(() => {
-    const saldo0 = fin.contas.filter(c => c.ativa || Math.abs(fin.saldo.get(c.id) || 0) > 0.004).reduce((s, c) => s + (fin.saldo.get(c.id) || 0), 0);
-    const fim = addDias(h, dias), ev = new Map();
-    let semData = 0, atrasadas = { pagar: 0, receber: 0 };
-    for (const x of fin.titulos) {
-      if (x.status !== "aberto") continue; if (!x.vencimento) { semData++; continue; }
-      const dt = x.vencimento < h ? h : x.vencimento; if (dt > fim) continue;
-      if (x.vencimento < h) atrasadas[x.tipo] += Number(x.valor);
-      const e = ev.get(dt) || { pagar: 0, receber: 0, itens: [] }; e[x.tipo] += Number(x.valor); e.itens.push(x); ev.set(dt, e);
-    }
-    const serie = []; let s = saldo0, min = { v: saldo0, d: h }, ent = 0, sai = 0;
-    for (let i = 0; i <= dias; i++) { const dt = addDias(h, i), e = ev.get(dt); if (e) { s += e.receber - e.pagar; ent += e.receber; sai += e.pagar; } serie.push({ d: dt, s, e }); if (s < min.v) min = { v: s, d: dt }; }
-    return { saldo0, serie, min, ent, sai, semData, atrasadas, fim: s };
+    const saldo0 = saldoTotal(fin), serie = serieFluxo(fin, h, dias), ev = eventosFluxo(fin, h, addDias(h, dias));
+    let min = { v: saldo0, d: h }; for (const p of serie) if (p.s < min.v) min = { v: p.s, d: p.d };
+    const semData = fin.titulos.filter(x => x.status === "aberto" && !x.vencimento).length;
+    const atr = (t) => ev.filter(e => e.atrasada && e.tipo === t).reduce((s, e) => s + e.valor, 0);
+    return { saldo0, serie, min, ent: ev.filter(e => e.tipo === "receber").reduce((s, e) => s + e.valor, 0), sai: ev.filter(e => e.tipo === "pagar").reduce((s, e) => s + e.valor, 0), semData, atrasadas: { pagar: atr("pagar"), receber: atr("receber") }, fim: serie[serie.length - 1].s };
   }, [fin, dias, h]);
-  const W = 720, H = 240, P = { l: 8, r: 8, t: 14, b: 22 };
-  const vals = d.serie.map(p => p.s), mx = Math.max(...vals, 0), mn = Math.min(...vals, 0), span = (mx - mn) || 1;
-  const X = (i) => P.l + (i / dias) * (W - P.l - P.r), Y = (v) => P.t + (1 - (v - mn) / span) * (H - P.t - P.b);
-  const pontos = d.serie.map((p, i) => `${X(i).toFixed(1)},${Y(p.s).toFixed(1)}`);
-  const negativo = d.min.v < 0, comEvento = d.serie.filter(p => p.e);
+  const negativo = d.min.v < 0;
   return (
     <div>
       <div className="chips">{[30, 60, 90].map(n => <button key={n} className={dias === n ? "on" : ""} onClick={() => setDias(n)}>Próximos {n} dias</button>)}</div>
       <div className="kpis">
         <Kpi t="Saldo hoje" v={mv(d.saldo0)} s="somando as contas" /><Kpi t={`Saldo em ${fmtData(addDias(h, dias))}`} v={mv(d.fim)} s="se tudo for pago e recebido em dia" c={d.fim < 0 ? "verm" : "verd"} />
         <Kpi t="Menor saldo no período" v={mv(d.min.v)} s={d.min.d === h ? "hoje" : fmtData(d.min.d)} c={negativo ? "verm" : ""} />
-        <Kpi t="Vai entrar" v={mv(d.ent)} s="contas a receber" /><Kpi t="Vai sair" v={mv(d.sai)} s="contas a pagar" />
+        <Kpi t="Vai entrar" v={mv(d.ent)} s="contas a receber e cheques" /><Kpi t="Vai sair" v={mv(d.sai)} s="contas a pagar e cheques" />
       </div>
       {negativo ? <div className="err" role="alert">Atenção: o saldo fica negativo a partir de {fmtData(d.serie.find(p => p.s < 0).d)} e chega a {mv(d.min.v)} em {fmtData(d.min.d)}.</div>
         : <div className="alerta" style={{ borderColor: "#16a34a", background: "#f0fdf4" }}><span>O saldo não fica negativo nos próximos {dias} dias.</span></div>}
       {(d.atrasadas.pagar > 0 || d.atrasadas.receber > 0) && <p className="muted">Contas vencidas entram no dia de hoje: {mv(d.atrasadas.pagar)} a pagar e {mv(d.atrasadas.receber)} a receber.</p>}
       {d.semData > 0 && <p className="muted">{plural(d.semData, "conta sem data de vencimento não entra", "contas sem data de vencimento não entram")} na projeção.</p>}
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Saldo projetado para os próximos ${dias} dias: de ${mv(d.saldo0)} até ${mv(d.fim)}`} style={{ width: "100%", height: "auto", background: "#fff", border: "1px solid #e3e8f3", borderRadius: 12 }}>
-        <line x1={P.l} x2={W - P.r} y1={Y(0)} y2={Y(0)} stroke={negativo ? "#b42318" : "#cbd5e1"} strokeDasharray="4 4" />
-        <polygon points={`${X(0)},${Y(0)} ${pontos.join(" ")} ${X(dias)},${Y(0)}`} fill="#2563eb" opacity=".1" />
-        <polyline points={pontos.join(" ")} fill="none" stroke="#2563eb" strokeWidth="2.5" strokeLinejoin="round" />
-        {d.serie.map((p, i) => p.e && <circle key={i} cx={X(i)} cy={Y(p.s)} r="3.5" fill={p.e.pagar > p.e.receber ? "#b42318" : "#16a34a"} />)}
-        <circle cx={X(d.serie.findIndex(p => p.d === d.min.d))} cy={Y(d.min.v)} r="6" fill="none" stroke={negativo ? "#b42318" : "#14213d"} strokeWidth="2" />
-        <text x={P.l} y={H - 6} fontSize="11" fill="#64748b">hoje</text><text x={W - P.r} y={H - 6} fontSize="11" fill="#64748b" textAnchor="end">{fmtData(addDias(h, dias))}</text>
-      </svg>
-      <p className="muted" style={{ fontSize: 13 }}>Pontos verdes: dias com mais entrada que saída. Vermelhos: dias com mais saída. O círculo marca o menor saldo.</p>
-      <h3 style={{ margin: "10px 0 8px", fontSize: 15 }}>Dia a dia</h3>
-      {comEvento.length === 0 ? <p className="muted">Nada vence neste período.</p> : <div style={{ overflowX: "auto" }}><table><thead><tr><th>Dia</th><th>O que vence</th><th style={{ textAlign: "right" }}>Saldo depois</th></tr></thead><tbody>
-        {comEvento.map(p => <tr key={p.d}><td style={{ whiteSpace: "nowrap" }}>{p.d === h ? "Hoje" : fmtData(p.d)}</td>
-          <td>{p.e.itens.map(x => <div key={x.id}><span style={{ color: x.tipo === "pagar" ? "#b42318" : "#166534" }}>{x.tipo === "pagar" ? "−" : "+"} {mv(x.valor)}</span> {x.descricao}</div>)}</td>
-          <td style={{ textAlign: "right", fontWeight: 700, color: p.s < 0 ? "#b42318" : undefined }}>{mv(p.s)}</td></tr>)}</tbody></table></div>}
+      <h3 style={{ margin: "10px 0 6px", fontSize: 15 }}>Fluxo acumulado por dia</h3>
+      <Barras serie={d.serie} titulo={`Saldo acumulado nos próximos ${dias} dias: de ${mv(d.saldo0)} até ${mv(d.fim)}`} />
+      <p className="muted" style={{ fontSize: 13 }}>Cada barra é o saldo no fim do dia (verde positivo, vermelho negativo). Passe o mouse ou toque para ver o valor.</p>
+      <FluxoPeriodo fin={fin} dias={dias} />
     </div>
   );
 }
@@ -310,6 +290,11 @@ export function Exportar({ fin }) {
         linhas: l.map(m => [fmtData(m.data), m.descricao, nomeConta(fin, m.conta_id), m.titulo_id ? "Conta a pagar/receber" : m.transferencia_id ? "Transferência" : "Avulso", m.forma ? FORMAS[m.forma] : "", m.tipo === "entrada" ? Number(m.valor) : -Number(m.valor)]),
         total: ["Resultado", "", "", "", "", l.filter(m => !m.transferencia_id).reduce((s, m) => s + (m.tipo === "entrada" ? Number(m.valor) : -Number(m.valor)), 0)] };
     }
+    if (conj === "cheques") {
+      const l = (fin.cheques || []).filter(c => emPeriodo(c.bom_para)).sort((a, b) => (a.bom_para || "9999").localeCompare(b.bom_para || "9999")), ST = { carteira: "Em carteira", depositado: "Depositado", emitido: "Emitido", compensado: "Compensado", devolvido: "Devolvido", repassado: "Repassado", cancelado: "Cancelado" };
+      return { titulo: "Cheques", colunas: [{ n: "Tipo", tipo: "texto" }, { n: "Número", tipo: "texto" }, { n: "Banco", tipo: "texto" }, { n: "Nome", tipo: "texto" }, { n: "Bom para", tipo: "data" }, { n: "Situação", tipo: "texto" }, { n: "Valor", tipo: "moeda" }],
+        linhas: l.map(c => [c.tipo === "recebido" ? "Recebido" : "Emitido", c.numero || "", c.banco || "", c.pessoa || "", fmtData(c.bom_para), ST[c.status], Number(c.valor)]), total: ["Total", "", "", "", "", "", somar(l)] };
+    }
     if (conj === "saldos") {
       const linhas = fin.contas.map(c => { const ms = fin.movimentos.filter(m => m.conta_id === c.id), e = somar(ms.filter(m => m.tipo === "entrada")), s = somar(ms.filter(m => m.tipo === "saida")); return [c.nome + (c.ativa ? "" : " (inativa)"), Number(c.saldo_inicial), e, s, fin.saldo.get(c.id) || 0]; });
       return { titulo: "Saldo das contas", colunas: [{ n: "Conta", tipo: "texto" }, { n: "Saldo inicial", tipo: "moeda" }, { n: "Entradas", tipo: "moeda" }, { n: "Saídas", tipo: "moeda" }, { n: "Saldo atual", tipo: "moeda" }], linhas, total: ["Total", ...[1, 2, 3, 4].map(i => linhas.reduce((s, l) => s + l[i], 0))] };
@@ -326,11 +311,11 @@ export function Exportar({ fin }) {
     <div>
       <p className="muted" style={{ marginTop: 0 }}>Escolha o que quer levar para fora do sistema. Os valores saem sempre completos, mesmo com os valores ocultos na tela.</p>
       <div className="g2">
-        <label>O que exportar<select value={conj} onChange={e => setConj(e.target.value)}><option value="pagar">Contas a pagar</option><option value="receber">Contas a receber</option><option value="movimentos">Movimentações das contas (extrato geral)</option><option value="saldos">Saldo de cada conta</option><option value="res_pagar">Resultado por grupo — a pagar</option><option value="res_receber">Resultado por grupo — a receber</option></select></label>
+        <label>O que exportar<select value={conj} onChange={e => setConj(e.target.value)}><option value="pagar">Contas a pagar</option><option value="receber">Contas a receber</option><option value="movimentos">Movimentações das contas (extrato geral)</option><option value="saldos">Saldo de cada conta</option><option value="cheques">Cheques</option><option value="res_pagar">Resultado por grupo — a pagar</option><option value="res_receber">Resultado por grupo — a receber</option></select></label>
         {ehTit && <label>Situação<select value={sit} onChange={e => setSit(e.target.value)}><option value="todas">Todas</option><option value="abertas">Só em aberto</option><option value="pagas">Só {conj === "pagar" ? "pagas" : "recebidas"}</option></select></label>}
         {ehRes && <label>Mês<input type="month" value={mes} onChange={e => setMes(e.target.value || h.slice(0, 7))} /></label>}
       </div>
-      {(ehTit || conj === "movimentos") && <div className="g2"><label>De<input type="date" value={de} onChange={e => setDe(e.target.value)} /></label><label>Até<input type="date" value={ate} onChange={e => setAte(e.target.value)} /></label></div>}
+      {(ehTit || conj === "movimentos" || conj === "cheques") && <div className="g2"><label>De<input type="date" value={de} onChange={e => setDe(e.target.value)} /></label><label>Até<input type="date" value={ate} onChange={e => setAte(e.target.value)} /></label></div>}
       {ehTit && (de || ate) && <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>O período vale pelo vencimento (contas em aberto) ou pela data da baixa (contas pagas). Contas sem data ficam de fora quando há período.</p>}
       <div style={{ background: "#f7f9ff", borderRadius: 8, padding: 10, margin: "8px 0" }}><b>{tabela.titulo}</b> · {plural(tabela.linhas.length, "linha", "linhas")}</div>
       <div className="row" style={{ flexWrap: "wrap" }}>
