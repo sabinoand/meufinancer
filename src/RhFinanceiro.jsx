@@ -5,20 +5,20 @@ import { Kpi, Pill, Modal, brl, parseMoney, fmtData, hoje, hm, MESES, pad, diasD
 
 const HORA_DIV = 220;           // horas mensais (padrão CLT)
 const ADIC_EXTRA = 1.5;         // hora extra com 50%
-export default function RhFinanceiro({ rh, sub }) {
+export default function RhFinanceiro({ rh, sub, perfil, irPara }) {
   const aba = sub === "vales" ? "vales" : sub === "dec" ? "13" : "folha";
   return (
     <div>
       
-      {aba === "folha" && <Folha rh={rh} />}
+      {aba === "folha" && <Folha rh={rh} perfil={perfil} irPara={irPara} />}
       {aba === "vales" && <Vales rh={rh} />}
       {aba === "13" && <Decimo rh={rh} />}
     </div>
   );
 }
 
-function Folha({ rh }) {
-  const [mes, setMes] = useState(hoje().slice(0, 7)); const [per, setPer] = useState("mes"); const [ponto, setPonto] = useState([]); const [erro, setErro] = useState("");
+function Folha({ rh, perfil, irPara }) {
+  const [mes, setMes] = useState(hoje().slice(0, 7)); const [per, setPer] = useState("mes"); const [env, setEnv] = useState(null); const [msg, setMsg] = useState(""); const [busy, setBusy] = useState(false); const [ponto, setPonto] = useState([]); const [erro, setErro] = useState("");
   const diasMes = useMemo(() => diasDoMes(mes), [mes]); const [y, mo] = mes.split("-").map(Number);
   const dias = per === "q1" ? diasMes.slice(0, 15) : per === "q2" ? diasMes.slice(15) : diasMes;
   useEffect(() => { let v = true; buscarTudo(() => supabase.from("rh_ponto").select("*").gte("data", diasMes[0]).lte("data", diasMes[diasMes.length - 1]).order("data").order("id")).then(r => v && setPonto(r)).catch(e => setErro(e.message)); return () => { v = false; }; }, [mes]);
@@ -37,6 +37,33 @@ function Folha({ rh }) {
   });
   const tot = (k) => linhas.reduce((s, l) => s + l[k], 0);
   const semSal = lista.filter(f => f.salario == null).length;
+  const podeEnviar = perfil?.papel === "fornecedor";
+  const nomePer = per === "q1" ? "1ª quinzena" : per === "q2" ? "2ª quinzena" : "mês";
+  const refDe = (f) => `folha:${f.id}:${mes}:${per}`;
+  const enviaveis = linhas.filter(l => l.f.salario != null && (quinz || l.f.pagamento !== "quinzenal") && l.liq > 0);
+  const vencPadrao = per === "q1" ? `${mes}-15` : per === "q2" ? diasMes[diasMes.length - 1] : (() => { const d = new Date(y, mo, 5); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-05`; })();
+  async function abrirEnvio() {
+    setMsg(""); const { data } = await supabase.from("fin_titulos").select("origem_ref,status").like("origem_ref", `folha:%:${mes}:${per}`);
+    setEnv({ venc: vencPadrao, ja: new Map((data || []).map(x => [x.origem_ref, x.status])), erro: "" });
+  }
+  async function transmitir() {
+    if (!env.venc) return setEnv({ ...env, erro: "Informe a data de pagamento." });
+    setBusy(true);
+    try {
+      const { data: cats } = await supabase.from("fin_categorias").select("id,nome");
+      const cat = (cats || []).find(c => /^sal[aá]rio/i.test(c.nome.trim()))?.id || (cats || []).find(c => /sal[aá]rio|folha|funcion/i.test(c.nome))?.id || null;
+      let novos = 0, atual = 0, pagos = 0;
+      for (const l of enviaveis) {
+        const ref = refDe(l.f), st = env.ja.get(ref), valor = Math.round(l.liq * 100) / 100;
+        if (st === "pago") { pagos++; continue; }
+        if (st === "aberto") { const { error } = await supabase.from("fin_titulos").update({ valor, vencimento: env.venc }).eq("origem_ref", ref).eq("empresa_id", rh.empresa_id); if (error) throw error; atual++; continue; }
+        const { error } = await supabase.from("fin_titulos").insert({ empresa_id: rh.empresa_id, tipo: "pagar", descricao: `Salário — ${l.f.nome} (${MESES[mo - 1]}/${y}${quinz ? " · " + nomePer : ""})`, pessoa: l.f.nome, valor, vencimento: env.venc, categoria_id: cat, origem_ref: ref, observacao: "Enviado pela folha do RH" });
+        if (error) throw error; novos++;
+      }
+      setEnv(null); setMsg(`Enviado ao Financeiro: ${novos} novo(s), ${atual} atualizado(s)${pagos ? `, ${pagos} já pago(s) (não mexi)` : ""}. Veja na aba Financeiro › Contas a pagar.`);
+    } catch (e) { setEnv(x => ({ ...x, erro: e.message })); }
+    setBusy(false);
+  }
   const navMes = (n) => { const d = new Date(y, mo - 1 + n, 1); setMes(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`); };
   return (
     <div>
@@ -44,6 +71,7 @@ function Folha({ rh }) {
       <div className="chips">{[["mes", "Mês inteiro"], ["q1", "1ª quinzena (dia 1 a 15)"], ["q2", "2ª quinzena (dia 16 em diante)"]].map(([k, n]) => <button key={k} className={per === k ? "on" : ""} onClick={() => setPer(k)}>{n}</button>)}</div>
       {quinz && <div className="muted" style={{ marginBottom: 8 }}>Só aparecem quem recebe a cada 15 dias. Cada quinzena paga metade do salário; faltas e horas extras são só dos dias da quinzena{per === "q2" ? "; os vales do mês são descontados nesta 2ª quinzena" : ""}.</div>}
       {erro && <div className="err">{erro}</div>}
+      {msg && <div className="alerta" role="status" style={{ borderColor: "#16a34a", background: "#f0fdf4" }}><span>{msg}</span></div>}
       <div className="kpis"><Kpi t="Salários" v={brl(tot("sal"))} /><Kpi t="Horas extras (estimado)" v={brl(tot("extras"))} /><Kpi t="Descontos de atrasos" v={brl(tot("atrasos"))} c={tot("atrasos") ? "verm" : ""} /><Kpi t="Descontos de faltas" v={brl(tot("faltas"))} c={tot("faltas") ? "verm" : ""} /><Kpi t="Vales a descontar" v={brl(tot("vales"))} /><Kpi t="Líquido estimado" v={brl(tot("liq"))} c="verd" /></div>
       {semSal > 0 && <div className="alerta"><span>{semSal} funcionário(s) sem salário cadastrado (edite em Funcionários).</span></div>}
       {linhas.length === 0 ? <p className="muted">{quinz ? "Nenhum funcionário quinzenal neste mês. Marque “A cada 15 dias” no cadastro do funcionário." : "Nenhum funcionário com vínculo neste mês."}</p> :
@@ -51,6 +79,12 @@ function Folha({ rh }) {
           <tbody>{linhas.map(({ f, r, sal, extras, atrasos, atrMin, banco, bancoMin, faltas, vales, liq }) => <tr key={f.id}><td><b>{f.nome}</b>{!quinz && f.pagamento === "quinzenal" && <div className="muted">paga a cada 15 dias</div>}</td><td>{f.salario == null ? "—" : brl(sal)}</td>
             <td>{r.extras ? <>{banco ? "banco" : brl(extras)}<div className="muted">{hm(r.extras)}</div></> : "—"}{banco && <div className="muted">saldo p/ banco: {bancoMin < 0 ? "−" : "+"}{hm(Math.abs(bancoMin))}</div>}</td><td>{atrMin ? <>{banco ? "banco" : "−" + brl(atrasos)}<div className="muted">{hm(atrMin)}</div></> : "—"}</td><td>{r.faltas ? <>−{brl(faltas)}<div className="muted">{r.faltas} dia(s)</div></> : "—"}</td>
             <td>{vales ? "−" + brl(vales) : "—"}</td><td><b>{brl(liq)}</b></td></tr>)}</tbody></table></div>}
+      {podeEnviar && linhas.length > 0 && <div className="row" style={{ margin: "12px 0", flexWrap: "wrap" }}><button className="btn primary" disabled={!enviaveis.length} onClick={abrirEnvio}>Transmitir ao Financeiro ({enviaveis.length})</button><span className="muted">{!quinz && lista.some(f => f.pagamento === "quinzenal") ? "Quem recebe a cada 15 dias é enviado pela visão de quinzena. " : ""}Cria uma conta a pagar com o líquido de cada funcionário.</span></div>}
+      {env && <Modal titulo={`Transmitir folha — ${nomePer}`} onClose={() => setEnv(null)} onSubmit={transmitir} erro={env.erro} busy={busy} salvar={`Enviar ${enviaveis.length} ao Financeiro`}>
+        <div className="muted">{enviaveis.length} conta(s) a pagar · total <b>{brl(enviaveis.reduce((t, l) => t + l.liq, 0))}</b>. Quem já foi enviado e ainda não foi pago é atualizado; quem já foi pago não é alterado.</div>
+        <label>Data do pagamento<input type="date" value={env.venc} onChange={e => setEnv({ ...env, venc: e.target.value })} /></label>
+        <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 14 }}>{enviaveis.map(l => <li key={l.f.id}>{l.f.nome} — {brl(l.liq)}{env.ja.get(refDe(l.f)) ? ` (já enviado${env.ja.get(refDe(l.f)) === "pago" ? " e pago" : ""})` : ""}</li>)}</ul>
+      </Modal>}
       <p className="muted">Estimativa: hora = salário ÷ 220; extra com +50%; atraso/saída antecipada desconta a hora normal; falta = salário ÷ 30 por dia. Quem está no banco de horas não tem extra pago nem atraso descontado (o saldo vai para o banco); falta continua descontando em dinheiro. Não inclui INSS, IR, FGTS nem DSR — confira com sua contabilidade. As horas vêm do cartão de ponto e os vales das parcelas do mês.</p>
     </div>
   );
