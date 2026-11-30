@@ -85,8 +85,8 @@ function Funcionarios({ rh, perfil, sub }) {
   function abrir(x) {
     setErro("");
     setF(x ? { id: x.id, nome: x.nome, funcao: x.funcao || "", setor_id: x.setor_id || "", admissao: x.admissao, nascimento: x.nascimento || "", sexo: x.sexo || "",
-        pagamento: x.pagamento || "mensal", salario: x.salario != null ? String(x.salario).replace(".", ",") : "", jsem: minToTime(x.jornada_semana), jsab: minToTime(x.jornada_sabado), obs: x.observacao || "", demissao: x.demissao || "", tipo_deslig: x.tipo_deslig || "", motivo: x.motivo || "" }
-      : { nome: "", funcao: "", setor_id: "", admissao: hoje(), nascimento: "", sexo: "", pagamento: "mensal", salario: "", jsem: "08:48", jsab: "00:00", obs: "", demissao: "", tipo_deslig: "", motivo: "" });
+        pagamento: x.pagamento || "mensal", controle_horas: x.controle_horas || "dinheiro", salario: x.salario != null ? String(x.salario).replace(".", ",") : "", jsem: minToTime(x.jornada_semana), jsab: minToTime(x.jornada_sabado), obs: x.observacao || "", demissao: x.demissao || "", tipo_deslig: x.tipo_deslig || "", motivo: x.motivo || "" }
+      : { nome: "", funcao: "", setor_id: "", admissao: hoje(), nascimento: "", sexo: "", pagamento: "mensal", controle_horas: "dinheiro", salario: "", jsem: "08:48", jsab: "00:00", obs: "", demissao: "", tipo_deslig: "", motivo: "" });
     setModal(true);
   }
   async function salvar() {
@@ -96,7 +96,7 @@ function Funcionarios({ rh, perfil, sub }) {
     if (f.demissao && !f.tipo_deslig) return setErro("Informe o tipo de desligamento.");
     setBusy(true);
     const dados = { nome: f.nome.trim(), funcao: f.funcao.trim() || null, setor_id: f.setor_id || null, admissao: f.admissao, nascimento: f.nascimento || null, sexo: f.sexo || null,
-      pagamento: f.pagamento, salario: f.salario.trim() ? parseMoney(f.salario) : null, jornada_semana: timeToMin(f.jsem) ?? 528, jornada_sabado: timeToMin(f.jsab) ?? 0, observacao: f.obs.trim() || null,
+      pagamento: f.pagamento, controle_horas: f.controle_horas, salario: f.salario.trim() ? parseMoney(f.salario) : null, jornada_semana: timeToMin(f.jsem) ?? 528, jornada_sabado: timeToMin(f.jsab) ?? 0, observacao: f.obs.trim() || null,
       demissao: f.demissao || null, tipo_deslig: f.demissao ? f.tipo_deslig : null, motivo: f.demissao ? (f.motivo.trim() || null) : null };
     const { error } = f.id ? await supabase.from("rh_funcionarios").update(dados).eq("id", f.id)
       : await supabase.from("rh_funcionarios").insert({ ...dados, empresa_id: rh.empresa_id, exp_status: diasEntre(f.admissao, hoje()) >= 90 ? "efetivado" : "pendente" });
@@ -168,6 +168,7 @@ function Funcionarios({ rh, perfil, sub }) {
             <label>Sexo<select value={f.sexo} onChange={e => setF({ ...f, sexo: e.target.value })}><option value="">—</option><option value="M">Masculino</option><option value="F">Feminino</option></select></label>
           </div>
           <label>Como recebe<select value={f.pagamento} onChange={e => setF({ ...f, pagamento: e.target.value })}><option value="mensal">Mensal (1 vez por mês)</option><option value="quinzenal">A cada 15 dias (quinzenal)</option></select></label>
+          <label>Horas extras e atrasos<select value={f.controle_horas} onChange={e => setF({ ...f, controle_horas: e.target.value })}><option value="dinheiro">Em dinheiro (paga extra e desconta atraso no salário)</option><option value="banco">No banco de horas (não mexe no salário)</option></select></label>
           <label>Salário mensal (R$)<input inputMode="decimal" placeholder="Ex.: 2200,00" value={f.salario} onChange={e => setF({ ...f, salario: e.target.value })} /></label>
           <div className="muted" style={{ marginTop: 4 }}>Jornada diária (usada no cartão de ponto)</div>
           <div className="g2">

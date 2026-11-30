@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Trash2, ChevronLeft, ChevronRight } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
-import { Kpi, Pill, Modal, brl, parseMoney, fmtData, hoje, hm, MESES, pad, diasDoMes, resumoPeriodo, buscarTudo, toDate } from "./rhLib.jsx";
+import { Kpi, Pill, Modal, brl, parseMoney, fmtData, hoje, hm, MESES, pad, diasDoMes, resumoPeriodo, calcDia, buscarTudo, toDate } from "./rhLib.jsx";
 
 const HORA_DIV = 220;           // horas mensais (padrão CLT)
 const ADIC_EXTRA = 1.5;         // hora extra com 50%
@@ -28,9 +28,12 @@ function Folha({ rh }) {
   const comp = mes + "-01";
   const linhas = lista.map(f => {
     const r = resumoPeriodo(f, dias, mapa, rh.aus); const salMes = Number(f.salario || 0), hora = salMes / HORA_DIV; const sal = quinz ? salMes / 2 : salMes;
-    const extras = (r.extras / 60) * hora * ADIC_EXTRA; const faltas = r.faltas * (salMes / 30);
+    const banco = f.controle_horas === "banco";
+    let atrMin = 0; for (const d of dias) { const c = calcDia(f, d, mapa.get(f.id + "|" + d), rh.aus); if (!c.fora && c.oc !== "falta" && c.saldo < 0) atrMin -= c.saldo; }
+    const extras = banco ? 0 : (r.extras / 60) * hora * ADIC_EXTRA; const atrasos = banco ? 0 : (atrMin / 60) * hora; const faltas = r.faltas * (salMes / 30);
+    const bancoMin = banco ? r.extras - atrMin : 0;
     const vales = per === "q1" ? 0 : rh.parcelas.filter(p => p.funcionario_id === f.id && p.competencia === comp).reduce((s, p) => s + Number(p.valor), 0);
-    return { f, r, sal, extras, faltas, vales, liq: sal + extras - faltas - vales };
+    return { f, r, sal, extras, atrasos, atrMin, banco, bancoMin, faltas, vales, liq: sal + extras - atrasos - faltas - vales };
   });
   const tot = (k) => linhas.reduce((s, l) => s + l[k], 0);
   const semSal = lista.filter(f => f.salario == null).length;
@@ -41,14 +44,14 @@ function Folha({ rh }) {
       <div className="chips">{[["mes", "Mês inteiro"], ["q1", "1ª quinzena (dia 1 a 15)"], ["q2", "2ª quinzena (dia 16 em diante)"]].map(([k, n]) => <button key={k} className={per === k ? "on" : ""} onClick={() => setPer(k)}>{n}</button>)}</div>
       {quinz && <div className="muted" style={{ marginBottom: 8 }}>Só aparecem quem recebe a cada 15 dias. Cada quinzena paga metade do salário; faltas e horas extras são só dos dias da quinzena{per === "q2" ? "; os vales do mês são descontados nesta 2ª quinzena" : ""}.</div>}
       {erro && <div className="err">{erro}</div>}
-      <div className="kpis"><Kpi t="Salários" v={brl(tot("sal"))} /><Kpi t="Horas extras (estimado)" v={brl(tot("extras"))} /><Kpi t="Descontos de faltas" v={brl(tot("faltas"))} c={tot("faltas") ? "verm" : ""} /><Kpi t="Vales a descontar" v={brl(tot("vales"))} /><Kpi t="Líquido estimado" v={brl(tot("liq"))} c="verd" /></div>
+      <div className="kpis"><Kpi t="Salários" v={brl(tot("sal"))} /><Kpi t="Horas extras (estimado)" v={brl(tot("extras"))} /><Kpi t="Descontos de atrasos" v={brl(tot("atrasos"))} c={tot("atrasos") ? "verm" : ""} /><Kpi t="Descontos de faltas" v={brl(tot("faltas"))} c={tot("faltas") ? "verm" : ""} /><Kpi t="Vales a descontar" v={brl(tot("vales"))} /><Kpi t="Líquido estimado" v={brl(tot("liq"))} c="verd" /></div>
       {semSal > 0 && <div className="alerta"><span>{semSal} funcionário(s) sem salário cadastrado (edite em Funcionários).</span></div>}
       {linhas.length === 0 ? <p className="muted">{quinz ? "Nenhum funcionário quinzenal neste mês. Marque “A cada 15 dias” no cadastro do funcionário." : "Nenhum funcionário com vínculo neste mês."}</p> :
-        <div style={{ overflowX: "auto" }}><table><thead><tr><th>Funcionário</th><th>{quinz ? "Metade do salário" : "Salário"}</th><th>Extras</th><th>Faltas</th><th>Vales</th><th>Líquido est.</th></tr></thead>
-          <tbody>{linhas.map(({ f, r, sal, extras, faltas, vales, liq }) => <tr key={f.id}><td><b>{f.nome}</b>{!quinz && f.pagamento === "quinzenal" && <div className="muted">paga a cada 15 dias</div>}</td><td>{f.salario == null ? "—" : brl(sal)}</td>
-            <td>{r.extras ? <>{brl(extras)}<div className="muted">{hm(r.extras)}</div></> : "—"}</td><td>{r.faltas ? <>−{brl(faltas)}<div className="muted">{r.faltas} dia(s)</div></> : "—"}</td>
+        <div style={{ overflowX: "auto" }}><table><thead><tr><th>Funcionário</th><th>{quinz ? "Metade do salário" : "Salário"}</th><th>Extras</th><th>Atrasos</th><th>Faltas</th><th>Vales</th><th>Líquido est.</th></tr></thead>
+          <tbody>{linhas.map(({ f, r, sal, extras, atrasos, atrMin, banco, bancoMin, faltas, vales, liq }) => <tr key={f.id}><td><b>{f.nome}</b>{!quinz && f.pagamento === "quinzenal" && <div className="muted">paga a cada 15 dias</div>}</td><td>{f.salario == null ? "—" : brl(sal)}</td>
+            <td>{r.extras ? <>{banco ? "banco" : brl(extras)}<div className="muted">{hm(r.extras)}</div></> : "—"}{banco && <div className="muted">saldo p/ banco: {bancoMin < 0 ? "−" : "+"}{hm(Math.abs(bancoMin))}</div>}</td><td>{atrMin ? <>{banco ? "banco" : "−" + brl(atrasos)}<div className="muted">{hm(atrMin)}</div></> : "—"}</td><td>{r.faltas ? <>−{brl(faltas)}<div className="muted">{r.faltas} dia(s)</div></> : "—"}</td>
             <td>{vales ? "−" + brl(vales) : "—"}</td><td><b>{brl(liq)}</b></td></tr>)}</tbody></table></div>}
-      <p className="muted">Estimativa: hora = salário ÷ 220; extra com +50%; falta = salário ÷ 30 por dia. Não inclui INSS, IR, FGTS nem DSR — confira com sua contabilidade. As horas vêm do cartão de ponto e os vales das parcelas do mês.</p>
+      <p className="muted">Estimativa: hora = salário ÷ 220; extra com +50%; atraso/saída antecipada desconta a hora normal; falta = salário ÷ 30 por dia. Quem está no banco de horas não tem extra pago nem atraso descontado (o saldo vai para o banco); falta continua descontando em dinheiro. Não inclui INSS, IR, FGTS nem DSR — confira com sua contabilidade. As horas vêm do cartão de ponto e os vales das parcelas do mês.</p>
     </div>
   );
 }
