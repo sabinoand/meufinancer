@@ -4,7 +4,7 @@ import { supabase } from "./supabaseClient.js";
 
 const UNIDADES = ["un", "m", "m²", "kg", "g", "L", "mL", "rolo", "pacote", "caixa", "lata", "par", "folha"];
 const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
-const brl = (n) => Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+import { brlP as brl, verValores } from "./permissoes.js";
 const qtd = (n) => Number(n || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 const fmtData = (s) => s ? s.split("-").reverse().join("/") : "";
 const hojeIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -89,7 +89,7 @@ export default function Requisicoes({ perfil }) {
       if (!matDe(l)) return l.materia_id === "__novo" ? "Termine de cadastrar o item novo (botão “Cadastrar item”) ou escolha um item da lista." : "Escolha o item de cada linha (ou remova a linha vazia).";
       const q = num(l.qtd), v = num(l.valor);
       if (isNaN(q) || q <= 0) return `Informe a quantidade de "${matDe(l).nome}".`;
-      if (isNaN(v) || v < 0) return `Informe o valor unitário de "${matDe(l).nome}".`;
+      if (verValores() && (isNaN(v) || v < 0)) return `Informe o valor unitário de "${matDe(l).nome}".`;
     }
     return "";
   }
@@ -134,7 +134,7 @@ export default function Requisicoes({ perfil }) {
       reqId = data.id;
     }
     const { data: novos, error: ei } = await supabase.from("requisicao_itens").insert(
-      f.linhas.map(l => ({ requisicao_id: reqId, empresa_id: perfil.empresa_id, materia_id: l.materia_id, descricao: matDe(l).nome, quantidade: num(l.qtd), unidade: unidadeDe(l), valor_unit: num(l.valor) }))
+      f.linhas.map(l => ({ requisicao_id: reqId, empresa_id: perfil.empresa_id, materia_id: l.materia_id, descricao: matDe(l).nome, quantidade: num(l.qtd), unidade: unidadeDe(l), valor_unit: num(l.valor) || 0 }))
     ).select();
     if (ei) { setBusy(false); return setErro(ei.message); }
     const falhas = []; let enviados = 0;
@@ -330,7 +330,7 @@ export default function Requisicoes({ perfil }) {
                   <div className="row">
                     <input type="number" step="any" min="0" placeholder="Qtd" style={{ width: 90 }} value={l.qtd} onChange={e => setLinha(l.k, { qtd: e.target.value })} />
                     <span className="muted">{unidadeDe(l) || "unid."}</span>
-                    <input type="number" step="any" min="0" placeholder="Valor unit. R$" style={{ width: 130 }} value={l.valor} onChange={e => setLinha(l.k, { valor: e.target.value })} />
+                    {verValores() && <input type="number" step="any" min="0" placeholder="Valor unit. R$" style={{ width: 130 }} value={l.valor} onChange={e => setLinha(l.k, { valor: e.target.value })} />}
                     <strong style={{ marginLeft: "auto" }}>{brl(totalLinha(l))}</strong>
                     {f.linhas.length > 1 && <button type="button" className="btn sm" onClick={() => setF(x => ({ ...x, linhas: x.linhas.filter(y => y.k !== l.k) }))}>Remover</button>}
                   </div>

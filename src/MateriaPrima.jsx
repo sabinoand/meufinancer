@@ -3,7 +3,7 @@ import { Search, X, ArrowDownToLine, ArrowUpFromLine, Plus, Pencil, Folder, Fold
 import { supabase } from "./supabaseClient.js";
 
 const UNIDADES = ["un", "m", "m²", "kg", "g", "L", "mL", "rolo", "pacote", "caixa", "par", "folha", "metro linear"];
-const brl = (n) => Number(n || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+import { brlP as brl, verValores } from "./permissoes.js";
 const qtd = (n) => Number(n || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 const fmtData = (s) => s ? s.split("-").reverse().join("/") : "";
 const hojeIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -322,7 +322,7 @@ export default function MateriaPrima({ perfil, secao }) {
           </label>
           {f.un === "__outra" && <input placeholder="Digite a unidade" value={f.outra} onChange={e => setF({ ...f, outra: e.target.value })} />}
           <div className="row">
-            <label style={{ flex: 1 }}>Valor unitário (R$)<input type="number" step="any" min="0" value={f.valor} onChange={e => setF({ ...f, valor: e.target.value })} /></label>
+            {verValores() && <label style={{ flex: 1 }}>Valor unitário (R$)<input type="number" step="any" min="0" value={f.valor} onChange={e => setF({ ...f, valor: e.target.value })} /></label>}
             <label style={{ flex: 1 }}>Estoque mínimo (opcional)<input type="number" step="any" min="0" value={f.minimo} onChange={e => setF({ ...f, minimo: e.target.value })} /></label>
           </div>
           {f.id && <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" checked={f.ativo} onChange={e => setF({ ...f, ativo: e.target.checked })} />Item ativo</label>}
@@ -355,7 +355,7 @@ export default function MateriaPrima({ perfil, secao }) {
           </label>
           <label>Quantidade{matForm ? ` (${matForm.unidade})` : ""}<input type="number" step="any" min="0" value={f.qtd} onChange={e => setF({ ...f, qtd: e.target.value })} /></label>
           {modal.tipo === "saida" && matForm && <div className="muted">Em estoque: {qtd(linhas.find(l => l.id === matForm.id)?.saldo)} {matForm.unidade}</div>}
-          {modal.tipo === "entrada" && <label>Valor unitário pago (R$) — atualiza o valor do item<input type="number" step="any" min="0" value={f.valor} onChange={e => setF({ ...f, valor: e.target.value })} /></label>}
+          {modal.tipo === "entrada" && verValores() && <label>Valor unitário pago (R$) — atualiza o valor do item<input type="number" step="any" min="0" value={f.valor} onChange={e => setF({ ...f, valor: e.target.value })} /></label>}
           <label>Data<input type="date" value={f.data} onChange={e => setF({ ...f, data: e.target.value })} /></label>
           <label>Observação (opcional)<input value={f.obs} onChange={e => setF({ ...f, obs: e.target.value })} /></label>
           {erro && <div className="err">{erro}</div>}

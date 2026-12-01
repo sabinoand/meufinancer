@@ -15,7 +15,7 @@ export default function RhPonto({ rh, sub, irPara }) {
   const func = rh.funcs.find(x => x.id === fid) || lista[0];
   const [pontoMes, setPontoMes] = useState([]); const [acum, setAcum] = useState(null); const [tick, setTick] = useState(0);
   const [edit, setEdit] = useState({}); const [busy, setBusy] = useState(false); const [erro, setErro] = useState(""); const [ok, setOk] = useState("");
-  const [pad4, setPad4] = useState({ e1: "07:30", s1: "11:30", e2: "12:30", s2: "17:18" }); const [fer, setFer] = useState(hoje());
+  const [pad4, setPad4] = useState({ e1: "07:30", s1: "11:30", e2: "12:30", s2: "17:18" }); const [fer, setFer] = useState(hoje()); const [auto, setAuto] = useState(new Set()); const [sobrescrever, setSobrescrever] = useState(false);
   const dias = useMemo(() => diasDoMes(mes), [mes]);
   const [y, mo] = mes.split("-").map(Number);
 
@@ -33,7 +33,7 @@ export default function RhPonto({ rh, sub, irPara }) {
         setAcum(resumoPeriodo(func, ds, mapa, rh.aus).saldo); }).catch(() => {});
     return () => { vivo = false; };
   }, [func?.id, mes, tick, rh.aus]);
-  useEffect(() => { setEdit({}); setOk(""); }, [func?.id, mes]);
+  useEffect(() => { setEdit({}); setAuto(new Set()); setOk(""); }, [func?.id, mes]);
 
   const mapa = useMemo(() => new Map(pontoMes.map(p => [p.funcionario_id + "|" + p.data, p])), [pontoMes]);
   const salvo = (d) => mapa.get(func.id + "|" + d);
@@ -76,13 +76,20 @@ export default function RhPonto({ rh, sub, irPara }) {
     setBusy(false);
     if (mexeuAus) rh.recarregar();
     if (er) return setErro(er.message);
-    setEdit({}); setTick(t => t + 1); setOk("Salvo.");
+    setEdit({}); setAuto(new Set()); setTick(t => t + 1); setOk("Salvo.");
   }
   function preencher() {
-    const novo = {};
-    for (const d of dias) { const c = calc(d); const l = linha(d); if (c.fora || c.prev <= 0 || d > hoje() || l.ocorrencia !== "normal" || c.oc !== "normal" || l.e1 || l.s1 || l.e2 || l.s2) continue; novo[d] = { ...pad4 }; }
+    const novo = {}; let pulados = 0;
+    for (const d of dias) {
+      const c = calc(d); const l = linha(d);
+      if (c.fora || c.prev <= 0 || d > hoje() || l.ocorrencia !== "normal" || c.oc !== "normal") continue;
+      const temHora = l.e1 || l.s1 || l.e2 || l.s2;
+      if (temHora && !sobrescrever && !auto.has(d)) { pulados++; continue; }
+      novo[d] = { ...pad4 };
+    }
     setEdit(e => ({ ...e, ...Object.fromEntries(Object.entries(novo).map(([d, v]) => [d, { ...(e[d] || {}), ...v }])) }));
-    setOk(`${Object.keys(novo).length} dia(s) preenchidos — confira e clique em Salvar.`);
+    setAuto(a => new Set([...a, ...Object.keys(novo)]));
+    setOk(`${Object.keys(novo).length} dia(s) preenchidos${pulados ? ` (${pulados} com horário já lançado foram mantidos — marque “Substituir” para trocar)` : ""} — confira e clique em Salvar.`);
   }
   async function feriadoTodos() {
     if (!fer) return; if (!confirm(`Marcar ${fmtData(fer)} como feriado para todos os funcionários ativos?`)) return;
@@ -122,7 +129,8 @@ export default function RhPonto({ rh, sub, irPara }) {
         <div className="card no-print" style={{ padding: 12, marginBottom: 12, background: "#f7f9ff", boxShadow: "none", border: "1px solid #e0e7ff" }}>
           <div className="row" style={{ alignItems: "flex-end" }}>
             {[["e1", "Entrada"], ["s1", "Saída almoço"], ["e2", "Volta"], ["s2", "Saída"]].map(([k, n]) => <label key={k} style={{ fontSize: 12 }}>{n}<input type="time" value={pad4[k]} onChange={e => setPad4({ ...pad4, [k]: e.target.value })} style={{ width: 100, padding: 6 }} /></label>)}
-            <button className="btn sm" onClick={preencher}>Preencher dias úteis sem lançamento</button>
+            <button className="btn sm" onClick={preencher}>Preencher dias úteis</button>
+            <label style={{ fontSize: 12, flexDirection: "row", alignItems: "center", gap: 6 }}><input type="checkbox" checked={sobrescrever} onChange={e => setSobrescrever(e.target.checked)} style={{ width: 16, height: 16 }} /> Substituir horários já lançados</label>
           </div>
           <div className="row" style={{ alignItems: "flex-end", marginTop: 8 }}>
             <label style={{ fontSize: 12 }}>Feriado para todos<input type="date" value={fer} onChange={e => setFer(e.target.value)} style={{ padding: 6 }} /></label>
@@ -148,7 +156,7 @@ export default function RhPonto({ rh, sub, irPara }) {
         </div>
         <div className="row no-print" style={{ marginTop: 12 }}>
           <button className="btn primary" disabled={!mudou || busy} onClick={salvar}><Save size={14} /> {busy ? "Salvando..." : `Salvar alterações${mudou ? ` (${mudou} dia${mudou > 1 ? "s" : ""})` : ""}`}</button>
-          {mudou > 0 && <button className="btn" onClick={() => { setEdit({}); setOk(""); }}>Descartar</button>}
+          {mudou > 0 && <button className="btn" onClick={() => { setEdit({}); setAuto(new Set()); setOk(""); }}>Descartar</button>}
           {ok && <span className="muted">{ok}</span>}
         </div>
         <p className="muted no-print">Previsto = jornada do funcionário (seg–sex e sábado). Atestado, falta, férias e folga marcados aqui aparecem também em Atestados e faltas (e vice-versa). Atestado, férias, folga e feriado não geram desconto. "Falta" e "Compensação" descontam a jornada do dia (compensação usa o banco de horas). Dias úteis sem nenhuma batida aparecem como "sem lançamento" e não entram no saldo.</p>

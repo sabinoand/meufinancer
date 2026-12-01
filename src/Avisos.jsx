@@ -39,6 +39,13 @@ export function useAvisos(perfil, versao, novidades) {
         add(`pg:amanha:${amanha}`, "info", "Contas a pagar vencem amanhã", g("pagar", v => v === amanha));
         add(`rc:atraso:${h}`, "aviso", "Dinheiro a receber atrasado", g("receber", v => v < h));
         add(`rc:hoje:${h}`, "info", "Dinheiro a receber previsto para hoje", g("receber", v => v === h));
+        const { data: ch } = await supabase.from("fin_cheques").select("id,tipo,numero,pessoa,valor,bom_para,status").in("status", ["emitido", "carteira"]).lte("bom_para", amanha).limit(200);
+        const cq = (tp, f) => (ch || []).filter(x => x.tipo === tp && f(x.bom_para));
+        const addC = (chave, nivel, titulo, l) => l.length && out.push({ chave, tipo: "pagamento", nivel, titulo: `${titulo}: ${plural(l.length, "cheque", "cheques")} · ${brl(soma(l))}`, texto: l.slice(0, 4).map(x => `${x.numero ? "nº " + x.numero + " " : ""}${x.pessoa || ""} (${brl(x.valor)})`).join(", ") + (l.length > 4 ? ` e mais ${l.length - 4}` : ""), quando: h, ir: { aba: "financeiro", secao: "cheques" } });
+        addC(`ch:em:hoje:${h}`, "aviso", "Cheque que você emitiu desconta hoje — deixe saldo na conta", cq("emitido", v => v === h));
+        addC(`ch:em:amanha:${amanha}`, "info", "Cheque que você emitiu desconta amanhã", cq("emitido", v => v === amanha));
+        addC(`ch:em:atraso:${h}`, "urgente", "Cheque emitido já passou da data — confirme se foi compensado", cq("emitido", v => v < h));
+        addC(`ch:rc:hoje:${h}`, "info", "Cheque recebido pode ser depositado hoje", cq("recebido", v => v <= h));
       }
     } catch { /* aviso é recurso extra: se algo falhar, os demais seguem */ }
     const { data: l } = await supabase.from("avisos_lidos").select("chave").limit(2000);

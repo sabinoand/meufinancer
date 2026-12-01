@@ -15,10 +15,14 @@ import Rh from "./Rh.jsx";
 import Financeiro from "./Financeiro.jsx";
 import Avisos, { Sino, useAvisos } from "./Avisos.jsx";
 import { SECOES } from "./secoes.js";
+import { MODULOS, TODOS, definirVerValores, moduloLiberado } from "./permissoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.36.0";
+const VERSION = "0.37.0";
 const NOVIDADES = [
+  "Administração: cada empresa terceirizada tem seus módulos liberados (ex.: pé de cadeira sem RH/Financeiro) e cada usuário tem suas permissões, inclusive ver ou não valores.",
+  "Avisos: cheque emitido que desconta hoje/amanhã, cheque vencido e cheque recebido para depositar.",
+  "RH: ao mudar os horários e clicar em Preencher de novo, os dias preenchidos automaticamente são refeitos (e há opção de substituir horários já lançados).",
   "RH → Financeiro: na Folha do mês, o botão \"Transmitir ao Financeiro\" cria uma conta a pagar com o líquido de cada funcionário (mês ou quinzena), sem duplicar se enviar de novo.",
   "RH: por funcionário, escolha se horas extras e atrasos são em dinheiro (na folha) ou no banco de horas. A folha agora também desconta atrasos.",
   "RH: funcionário pode receber a cada 15 dias; a Folha do mês ganhou a visão por quinzena (faltas, extras e vales). A folha de pagamento saiu do Financeiro.",
@@ -183,6 +187,10 @@ function Shell({ perfil, onPerfil, abrirLegal }) {
   }
 
   const almox = perfil.papel === "almoxarife";
+  const [empMods, setEmpMods] = useState(null);
+  useEffect(() => { if (perfil.papel !== "fornecedor" || !perfil.empresa_id) return; supabase.from("empresas").select("modulos").eq("id", perfil.empresa_id).maybeSingle().then(({ data }) => setEmpMods(data?.modulos || TODOS)); }, [perfil.empresa_id, perfil.papel]);
+  definirVerValores(perfil.papel !== "fornecedor" || perfil.ver_valores !== false);
+  const pode = (k) => moduloLiberado(perfil, perfil.papel === "fornecedor" ? empMods : TODOS, k);
   const [novas, setNovas] = useState(0);
   const [pedPriv, setPedPriv] = useState(0);
   const atualizarNovas = useCallback(async () => {
@@ -197,15 +205,16 @@ function Shell({ perfil, onPerfil, abrirLegal }) {
 
   const itens = [];
   const add = (id, nome, desc, icon, g, badge) => itens.push({ id, nome, desc, icon, g, badge });
-  if (!almox) { add("pedidos", "Pedidos", "Pedidos de cadeiras e prazos de entrega", ClipboardList, "ped"); add("calendario", "Calendário", "Entregas organizadas por data", CalendarDays, "ped"); }
-  if (perfil.papel === "fornecedor" || admin) { add("estoque", "Estoque", "Produtos prontos e movimentações", Package, "mat"); add("materia", "Matéria-prima", "Tecidos, espumas e insumos", Layers, "mat"); }
-  if (perfil.papel === "fornecedor") { add("requisicoes", "Requisições", "Pedidos de material", FileText, "mat"); add("fichas", "Fichas técnicas", "Composição de cada caixa e cálculo do pedido", Ruler, "mat"); add("carregamento", "Carregamento", "Como encaixar as caixas no caminhão", Truck, "ped"); }
+  if (!almox) { pode("pedidos") && add("pedidos", "Pedidos", "Pedidos de cadeiras e prazos de entrega", ClipboardList, "ped"); pode("calendario") && add("calendario", "Calendário", "Entregas organizadas por data", CalendarDays, "ped"); }
+  if (perfil.papel === "fornecedor" || admin) { pode("estoque") && add("estoque", "Estoque", "Produtos prontos e movimentações", Package, "mat"); pode("materia") && add("materia", "Matéria-prima", "Tecidos, espumas e insumos", Layers, "mat"); }
+  if (perfil.papel === "fornecedor") { pode("requisicoes") && add("requisicoes", "Requisições", "Pedidos de material", FileText, "mat"); pode("fichas") && add("fichas", "Fichas técnicas", "Composição de cada caixa e cálculo do pedido", Ruler, "mat"); pode("carregamento") && add("carregamento", "Carregamento", "Como encaixar as caixas no caminhão", Truck, "ped"); }
   if (almox || admin) add("almoxarifado", "Almoxarifado", "Itens, entradas, saídas e notas fiscais", Warehouse, "mat");
-  if (perfil.papel === "fornecedor" || almox || admin) add("solicitacoes", "Solicitações", "Coletas e entregas de material", PackagePlus, "mat", novas);
-  if (perfil.papel === "fornecedor") add("rh", "RH", "Equipe, ponto, EPI, vales e 13º", UserCheck, "pes");
-  if (perfil.papel === "fornecedor") add("financeiro", "Financeiro", "Contas a pagar, a receber e saldos", Wallet, "fin");
+  if (perfil.papel === "fornecedor" || almox || admin) pode("solicitacoes") && add("solicitacoes", "Solicitações", "Coletas e entregas de material", PackagePlus, "mat", novas);
+  if (perfil.papel === "fornecedor") pode("rh") && add("rh", "RH", "Equipe, ponto, EPI, vales e 13º", UserCheck, "pes");
+  if (perfil.papel === "fornecedor") pode("financeiro") && add("financeiro", "Financeiro", "Contas a pagar, a receber e saldos", Wallet, "fin");
   if (admin) { add("empresas", "Empresas", "Terceirizadas cadastradas", Building2, "adm"); add("usuarios", "Usuários", "Acessos e permissões", Users, "adm"); add("privacidade", "Privacidade", "Pedidos dos usuários sobre seus dados", ShieldCheck, "adm", pedPriv); }
   const atual = itens.find(i => i.id === aba);
+  useEffect(() => { if (!["inicio", "avisos", "conta"].includes(aba) && !itens.some(i => i.id === aba)) setAba("inicio"); });
   const [secs, setSecs] = useState({});
   const lista = SECOES[aba];
   const chaves = (lista || []).filter(x => x.k);
@@ -345,9 +354,26 @@ function Inicio({ perfil, novas, itens, irPara }) {
   );
 }
 
+function ChecksModulos({ valor, onChange, permitidos }) {
+  const lista = MODULOS.filter(m => !permitidos || permitidos.includes(m.k));
+  const alternar = (k) => onChange(valor.includes(k) ? valor.filter(x => x !== k) : [...valor, k]);
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(210px,1fr))", gap: 6 }}>
+      {lista.map(m => (
+        <label key={m.k} style={{ flexDirection: "row", alignItems: "flex-start", gap: 8, padding: 8, border: "1px solid #e3e8f3", borderRadius: 10, background: valor.includes(m.k) ? "#f5f8ff" : "#fff", cursor: "pointer" }}>
+          <input type="checkbox" checked={valor.includes(m.k)} onChange={() => alternar(m.k)} style={{ width: 18, height: 18, marginTop: 2 }} />
+          <span><b>{m.n}</b><div className="muted" style={{ fontSize: 12 }}>{m.d}</div></span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
 function Empresas() {
   const [lista, setLista] = useState([]);
   const [nome, setNome] = useState("");
+  const [novosMods, setNovosMods] = useState(TODOS);
+  const [edit, setEdit] = useState(null);
   const [erro, setErro] = useState("");
 
   const carregar = useCallback(async () => {
@@ -359,9 +385,15 @@ function Empresas() {
   async function add(e) {
     e.preventDefault();
     if (!nome.trim()) return;
-    const { error } = await supabase.from("empresas").insert({ nome: nome.trim(), tipo: "terceirizada" });
+    const { error } = await supabase.from("empresas").insert({ nome: nome.trim(), tipo: "terceirizada", modulos: novosMods });
     if (error) return setErro(error.message);
-    setNome(""); setErro(""); carregar();
+    setNome(""); setNovosMods(TODOS); setErro(""); carregar();
+  }
+  async function salvarMods() {
+    if (!edit.modulos.length) return setErro("Deixe pelo menos um módulo liberado.");
+    const { error } = await supabase.from("empresas").update({ modulos: edit.modulos }).eq("id", edit.id);
+    if (error) return setErro(error.message);
+    setErro(""); setEdit(null); carregar();
   }
   async function alternar(emp) {
     const { error } = await supabase.from("empresas").update({ ativo: !emp.ativo }).eq("id", emp.id);
@@ -371,18 +403,25 @@ function Empresas() {
   return (
     <div className="card">
       <h2>Empresas</h2>
-      <form className="row" onSubmit={add} style={{ marginBottom: 12 }}>
-        <input placeholder="Nome da terceirizada" value={nome} onChange={e => setNome(e.target.value)} />
-        <button className="btn primary">Adicionar</button>
+      <form onSubmit={add} style={{ marginBottom: 14, display: "grid", gap: 10 }}>
+        <div className="row"><input placeholder="Nome da terceirizada" value={nome} onChange={e => setNome(e.target.value)} /><button className="btn primary">Adicionar</button></div>
+        <div className="muted">Módulos que esta empresa vai usar (você pode mudar depois):</div>
+        <ChecksModulos valor={novosMods} onChange={setNovosMods} />
       </form>
       {erro && <div className="err">{erro}</div>}
+      {edit && <div className="card" style={{ marginBottom: 12, background: "#f7f9ff" }}>
+        <h3 style={{ marginTop: 0 }}>Módulos de {edit.nome}</h3>
+        <ChecksModulos valor={edit.modulos} onChange={m => setEdit({ ...edit, modulos: m })} />
+        <div className="muted" style={{ margin: "8px 0" }}>O que ficar desmarcado some do menu e é bloqueado no banco de dados para todos os usuários desta empresa.</div>
+        <div className="row"><button className="btn primary" onClick={salvarMods}>Salvar módulos</button><button className="btn" onClick={() => setEdit(null)}>Cancelar</button></div>
+      </div>}
       <table><tbody>
         {lista.map(e => (
           <tr key={e.id}>
             <td>{e.nome}</td>
             <td><span className="badge">{e.tipo === "cel" ? "Cel Móveis" : "Terceirizada"}</span></td>
             <td><span className={"badge " + (e.ativo ? "ok" : "off")}>{e.ativo ? "Ativa" : "Inativa"}</span></td>
-            <td>{e.tipo !== "cel" && <button className="btn sm" onClick={() => alternar(e)}>{e.ativo ? "Desativar" : "Ativar"}</button>}</td>
+            <td>{e.tipo !== "cel" && <><button className="btn sm" onClick={() => setEdit({ id: e.id, nome: e.nome, modulos: e.modulos || TODOS })}>Módulos ({(e.modulos || TODOS).length})</button> <button className="btn sm" onClick={() => alternar(e)}>{e.ativo ? "Desativar" : "Ativar"}</button></>}</td>
           </tr>
         ))}
       </tbody></table>
@@ -392,14 +431,14 @@ function Empresas() {
 
 export function Usuarios({ meuId }) {
   const [lista, setLista] = useState([]);
-  const [form, setForm] = useState(null); const [link, setLink] = useState(null); const [busy, setBusy] = useState(false);
+  const [form, setForm] = useState(null); const [link, setLink] = useState(null); const [busy, setBusy] = useState(false); const [perm, setPerm] = useState(null);
   const [empresas, setEmpresas] = useState([]);
   const [erro, setErro] = useState("");
 
   const carregar = useCallback(async () => {
     const [u, e] = await Promise.all([
       supabase.from("perfis").select("*").order("created_at"),
-      supabase.from("empresas").select("id,nome,tipo").eq("ativo", true).order("nome")
+      supabase.from("empresas").select("id,nome,tipo,modulos").eq("ativo", true).order("nome")
     ]);
     if (u.error || e.error) return setErro((u.error || e.error).message);
     setLista(u.data); setEmpresas(e.data);
@@ -420,8 +459,21 @@ export function Usuarios({ meuId }) {
     e.preventDefault(); setErro(""); setBusy(true);
     try {
       const r = await chamarConvite({ acao: "convidar", nome: form.nome, email: form.email, papel: form.papel, empresa_id: form.empresa_id || null });
+      if (form.papel === "fornecedor" && r.user_id && (form.modulos || form.ver_valores === false)) {
+        const permitidos = empresas.find(x => x.id === form.empresa_id)?.modulos || TODOS;
+        const sel = (form.modulos || permitidos).filter(k => permitidos.includes(k));
+        await supabase.from("perfis").update({ modulos: sel.length === permitidos.length ? null : sel, ver_valores: form.ver_valores !== false }).eq("user_id", r.user_id);
+      }
       setLink(r); setForm(null); carregar();
     } catch (er) { setErro(er.message); } finally { setBusy(false); }
+  }
+  async function salvarPerm() {
+    const permitidos = empresas.find(x => x.id === perm.empresa_id)?.modulos || TODOS;
+    const sel = perm.modulos.filter(k => permitidos.includes(k));
+    if (!perm.todos && !sel.length) return setErro("Marque pelo menos um módulo para este usuário.");
+    const { error } = await supabase.from("perfis").update({ modulos: perm.todos ? null : sel, ver_valores: perm.ver_valores }).eq("user_id", perm.user_id);
+    if (error) return setErro(error.message);
+    setErro(""); setPerm(null); carregar();
   }
   async function novoLink(p) {
     setErro(""); setBusy(true);
@@ -440,14 +492,29 @@ export function Usuarios({ meuId }) {
           {Object.entries(PAPEIS).filter(([k]) => k !== "pendente").map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select></label>
         {form.papel === "fornecedor" && (
-          <label>Empresa<select value={form.empresa_id} onChange={e => setForm({ ...form, empresa_id: e.target.value })}>
+          <label>Empresa<select value={form.empresa_id} onChange={e => setForm({ ...form, empresa_id: e.target.value, modulos: null })}>
             <option value="">— escolha —</option>
             {empresas.filter(e => e.tipo === "terceirizada").map(e => <option key={e.id} value={e.id}>{e.nome}</option>)}
           </select></label>
         )}
+        {form.papel === "fornecedor" && form.empresa_id && (() => { const permitidos = empresas.find(x => x.id === form.empresa_id)?.modulos || TODOS; const sel = form.modulos || permitidos; return (<>
+          <div className="muted">O que este usuário pode acessar (limitado ao que a empresa tem):</div>
+          <ChecksModulos valor={sel} permitidos={permitidos} onChange={m => setForm({ ...form, modulos: m })} />
+          <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" checked={form.ver_valores !== false} onChange={e => setForm({ ...form, ver_valores: e.target.checked })} style={{ width: 18, height: 18 }} /> Pode ver valores (preços e totais de requisições e matéria-prima)</label>
+        </>); })()}
         <div className="row"><button className="btn primary" disabled={busy}>{busy ? "Gerando..." : "Gerar link de acesso"}</button><button type="button" className="btn" onClick={() => setForm(null)}>Cancelar</button></div>
       </form>
     )}
+    {perm && (() => { const permitidos = empresas.find(x => x.id === perm.empresa_id)?.modulos || TODOS; return (
+      <div className="card" style={{ display: "grid", gap: 10 }}>
+        <h2 style={{ margin: 0 }}>Permissões de {perm.nome}</h2>
+        <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="radio" checked={perm.todos} onChange={() => setPerm({ ...perm, todos: true })} style={{ width: 18, height: 18 }} /> Todos os módulos da empresa</label>
+        <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="radio" checked={!perm.todos} onChange={() => setPerm({ ...perm, todos: false })} style={{ width: 18, height: 18 }} /> Só os módulos que eu marcar</label>
+        {!perm.todos && <ChecksModulos valor={perm.modulos} permitidos={permitidos} onChange={m => setPerm({ ...perm, modulos: m })} />}
+        <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" checked={perm.ver_valores} onChange={e => setPerm({ ...perm, ver_valores: e.target.checked })} style={{ width: 18, height: 18 }} /> Pode ver valores (preços e totais de requisições e matéria-prima)</label>
+        <div className="muted">Módulos que a empresa não tem não aparecem aqui — libere-os em Empresas. A pessoa precisa sair e entrar de novo para ver a mudança.</div>
+        <div className="row"><button className="btn primary" onClick={salvarPerm}>Salvar permissões</button><button className="btn" onClick={() => setPerm(null)}>Cancelar</button></div>
+      </div>); })()}
     <div className="card">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
         <h2 style={{ margin: 0 }}>Usuários</h2>
@@ -478,7 +545,7 @@ export function Usuarios({ meuId }) {
                       : (p.papel === "cel" || p.papel === "almoxarife") ? "Cel Móveis" : "—"}
                   </td>
                   <td><input type="checkbox" checked={p.ativo} disabled={eu} onChange={e => salvar(p, { ativo: e.target.checked })} /></td>
-                  <td><button className="btn sm" disabled={busy} onClick={() => novoLink(p)} title="Gera um link para a pessoa definir uma nova senha">Gerar link</button></td>
+                  <td>{p.papel === "fornecedor" && p.empresa_id && <button className="btn sm" onClick={() => { setForm(null); setPerm({ user_id: p.user_id, nome: p.nome, empresa_id: p.empresa_id, todos: !p.modulos, modulos: p.modulos || (empresas.find(x => x.id === p.empresa_id)?.modulos || TODOS), ver_valores: p.ver_valores !== false }); }}>Permissões</button>} <button className="btn sm" disabled={busy} onClick={() => novoLink(p)} title="Gera um link para a pessoa definir uma nova senha">Gerar link</button></td>
                 </tr>
               );
             })}
