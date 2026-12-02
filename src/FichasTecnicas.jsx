@@ -32,7 +32,7 @@ const css = `
 
 export default function FichasTecnicas({ perfil, secao }) {
   const aba = secao || "fichas";
-  const [cadeiras, setCadeiras] = useState([]);
+  const [cadeiras, setCadeiras] = useState([]); const [novaCad, setNovaCad] = useState("");
   const [fichas, setFichas] = useState([]);
   const [pecas, setPecas] = useState([]);
   const [materias, setMaterias] = useState([]);
@@ -265,6 +265,15 @@ export default function FichasTecnicas({ perfil, secao }) {
       <style>{css}</style>
       <h2 style={{ margin: 0 }}>Fichas técnicas</h2>
       <div className="muted">Composição de cada caixa e cálculo do material dos pedidos</div>
+      <form className="row" style={{ margin: "10px 0" }} onSubmit={async (e) => {
+        e.preventDefault(); const nome = novaCad.trim(); if (!nome) return;
+        const { error } = await supabase.from("cadeiras").insert({ nome });
+        if (error) return setErro(/duplicate|unique/i.test(error.message) ? "Essa cadeira já existe." : error.message);
+        setNovaCad(""); setErro(""); setOk(`Cadeira “${nome}” cadastrada.`); carregar();
+      }}>
+        <input placeholder="Nome da nova cadeira" value={novaCad} onChange={e => setNovaCad(e.target.value)} style={{ maxWidth: 260 }} />
+        <button className="btn sm primary" disabled={!novaCad.trim()}>+ Nova cadeira</button>
+      </form>
       
       {erro && <div className="err" style={{ marginBottom: 10 }}>{erro}</div>}
       {ok && <div style={{ background: "#dcfce7", color: "#166534", padding: "8px 12px", borderRadius: 8, marginBottom: 10, fontSize: 14 }}>{ok}</div>}
@@ -279,7 +288,7 @@ export default function FichasTecnicas({ perfil, secao }) {
             </div>
           );
         })}
-        {!cadeiras.filter(c => c.ativo).length && <p className="muted">Nenhuma cadeira cadastrada ainda. As cadeiras aparecem aqui quando a Cel as cadastra em um pedido.</p>}
+        {!cadeiras.filter(c => c.ativo).length && <p className="muted">Nenhuma cadeira cadastrada ainda. Cadastre acima, ou elas aparecem aqui quando alguém as cadastra em um pedido.</p>}
       </>)}
 
       {aba === "calcular" && (<>
