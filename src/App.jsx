@@ -18,8 +18,9 @@ import { SECOES } from "./secoes.js";
 import { MODULOS, TODOS, definirVerValores, moduloLiberado } from "./permissoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.37.0";
+const VERSION = "0.37.1";
 const NOVIDADES = [
+  "Pedidos: por enquanto a terceirizada lança e controla os próprios pedidos (e cadastra cadeira e tecido novos); a Cel continua vendo todos.",
   "Administração: cada empresa terceirizada tem seus módulos liberados (ex.: pé de cadeira sem RH/Financeiro) e cada usuário tem suas permissões, inclusive ver ou não valores.",
   "Avisos: cheque emitido que desconta hoje/amanhã, cheque vencido e cheque recebido para depositar.",
   "RH: ao mudar os horários e clicar em Preencher de novo, os dias preenchidos automaticamente são refeitos (e há opção de substituir horários já lançados).",
@@ -598,7 +599,8 @@ function SeletorNovo({ label, valor, opcoes, onChange, onCriar, campos }) {
 }
 
 function Pedidos({ perfil }) {
-  const podeLancar = perfil.papel === "admin" || perfil.papel === "cel";
+  const souForn = perfil.papel === "fornecedor";
+  const podeLancar = perfil.papel === "admin" || perfil.papel === "cel" || souForn; // por enquanto a terceirizada lança e controla os próprios pedidos
   const [pedidos, setPedidos] = useState([]);
   const [itens, setItens] = useState([]);
   const [empresas, setEmpresas] = useState([]);
@@ -607,7 +609,7 @@ function Pedidos({ perfil }) {
   const [filtro, setFiltro] = useState("");
   const [erro, setErro] = useState("");
   const novaLinha = () => ({ k: Math.random(), cadeira_id: "", cor_id: "", caixas: "" });
-  const vazio = { empresa_id: "", data_entrega: "", observacao: "", linhas: [novaLinha()] };
+  const vazio = { empresa_id: souForn ? perfil.empresa_id : "", data_entrega: "", observacao: "", linhas: [novaLinha()] };
   const [f, setF] = useState(vazio);
   const [aberto, setAberto] = useState(false);
 
@@ -694,12 +696,12 @@ function Pedidos({ perfil }) {
       {aberto && podeLancar && (
         <form onSubmit={salvar} className="card" style={{ background: "#f8f9fc", marginBottom: 14, display: "grid", gap: 10 }}>
           <div className="row">
-            <label style={{ flex: 1, minWidth: 150 }}>Terceirizada
+            {!souForn && <label style={{ flex: 1, minWidth: 150 }}>Terceirizada
               <select value={f.empresa_id} onChange={e => setF({ ...f, empresa_id: e.target.value })}>
                 <option value="">— escolha —</option>
                 {empresas.filter(e => e.ativo !== false).map(e => <option key={e.id} value={e.id}>{e.nome}</option>)}
               </select>
-            </label>
+            </label>}
             <label style={{ flex: 1, minWidth: 150 }}>Data de entrega<input type="date" value={f.data_entrega} onChange={e => setF({ ...f, data_entrega: e.target.value })} /></label>
           </div>
 
@@ -731,7 +733,7 @@ function Pedidos({ perfil }) {
           return (
             <div key={p.id} className="card" style={{ border: "1px solid #eceef3", boxShadow: "none" }}>
               <div className="row" style={{ justifyContent: "space-between" }}>
-                <strong>Pedido #{p.numero}{podeLancar && ` — ${nomeEmpresa(p.empresa_id)}`}</strong>
+                <strong>Pedido #{p.numero}{!souForn && podeLancar && ` — ${nomeEmpresa(p.empresa_id)}`}</strong>
                 <span className={"badge " + (p.status === "entregue" ? "ok" : p.status === "cancelado" ? "off" : "")}>{STATUS[p.status]}</span>
               </div>
               <div className="muted">Entrega: {fmtData(p.data_entrega)} {atrasado(p) && <span className="badge off">Atrasado</span>} · {rec}/{total} caixas recebidas</div>
