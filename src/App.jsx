@@ -18,8 +18,10 @@ import { SECOES } from "./secoes.js";
 import { MODULOS, TODOS, definirVerValores, moduloLiberado } from "./permissoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.37.2";
+const VERSION = "0.37.4";
 const NOVIDADES = [
+  "Fichas técnicas: nova cadeira escolhendo o tipo e o número do tecido; o nome sai composto (ex.: Luna — Tecido 123).",
+  "Fichas técnicas: lápis ao lado de cada cadeira para editar o nome.",
   "Fichas técnicas: botão para cadastrar cadeira nova direto na tela (além do cadastro dentro do pedido).",
   "Pedidos: por enquanto a terceirizada lança e controla os próprios pedidos (e cadastra cadeira e tecido novos); a Cel continua vendo todos.",
   "Administração: cada empresa terceirizada tem seus módulos liberados (ex.: pé de cadeira sem RH/Financeiro) e cada usuário tem suas permissões, inclusive ver ou não valores.",

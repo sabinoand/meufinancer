@@ -32,7 +32,7 @@ const css = `
 
 export default function FichasTecnicas({ perfil, secao }) {
   const aba = secao || "fichas";
-  const [cadeiras, setCadeiras] = useState([]); const [novaCad, setNovaCad] = useState("");
+  const [cadeiras, setCadeiras] = useState([]); const [novaCad, setNovaCad] = useState(""); const [ren, setRen] = useState(null); const [novaTec, setNovaTec] = useState("");
   const [fichas, setFichas] = useState([]);
   const [pecas, setPecas] = useState([]);
   const [materias, setMaterias] = useState([]);
@@ -266,12 +266,18 @@ export default function FichasTecnicas({ perfil, secao }) {
       <h2 style={{ margin: 0 }}>Fichas técnicas</h2>
       <div className="muted">Composição de cada caixa e cálculo do material dos pedidos</div>
       <form className="row" style={{ margin: "10px 0" }} onSubmit={async (e) => {
-        e.preventDefault(); const nome = novaCad.trim(); if (!nome) return;
+        e.preventDefault(); const tipo = novaCad.trim(); if (!tipo) return;
+        const tec = cores.find(c => c.id === novaTec); const nome = tec ? `${tipo} — Tecido ${tec.numero}` : tipo;
         const { error } = await supabase.from("cadeiras").insert({ nome });
         if (error) return setErro(/duplicate|unique/i.test(error.message) ? "Essa cadeira já existe." : error.message);
-        setNovaCad(""); setErro(""); setOk(`Cadeira “${nome}” cadastrada.`); carregar();
+        setNovaCad(""); setNovaTec(""); setErro(""); setOk(`Cadeira “${nome}” cadastrada.`); carregar();
       }}>
-        <input placeholder="Nome da nova cadeira" value={novaCad} onChange={e => setNovaCad(e.target.value)} style={{ maxWidth: 260 }} />
+        <input placeholder="Tipo de cadeira (ex.: Luna)" value={novaCad} onChange={e => setNovaCad(e.target.value)} style={{ maxWidth: 240 }} />
+        <select value={novaTec} onChange={e => setNovaTec(e.target.value)} style={{ maxWidth: 240 }} aria-label="Tecido">
+          <option value="">Tecido (opcional)</option>
+          {cores.filter(c => c.ativo).map(c => <option key={c.id} value={c.id}>{corTxt(c)}</option>)}
+        </select>
+        {novaCad.trim() && <span className="muted">Vai se chamar: <b>{novaCad.trim()}{novaTec && cores.find(c => c.id === novaTec) ? ` — Tecido ${cores.find(c => c.id === novaTec).numero}` : ""}</b></span>}
         <button className="btn sm primary" disabled={!novaCad.trim()}>+ Nova cadeira</button>
       </form>
       
@@ -282,9 +288,22 @@ export default function FichasTecnicas({ perfil, secao }) {
         {cadeiras.filter(c => c.ativo).map(c => {
           const n = pecasDe(c.id).length, fi = fichaDe(c.id);
           return (
-            <div key={c.id} className="cadrow" onClick={() => { setSel(c.id); setErro(""); }}>
-              <div><b>{c.nome}</b><div className="muted">{n ? `${n} ${n === 1 ? "peça" : "peças"} na composição` : "Sem ficha ainda"}</div></div>
-              <span className={"pill " + (n ? "ok" : "cinza")}>{n ? "Ficha pronta" : "Montar ficha"}</span>
+            <div key={c.id} className="cadrow" onClick={() => { if (ren?.id !== c.id) { setSel(c.id); setErro(""); } }}>
+              {ren?.id === c.id
+                ? <form className="row" style={{ flex: 1 }} onClick={e => e.stopPropagation()} onSubmit={async (e) => {
+                    e.preventDefault(); const nome = ren.nome.trim(); if (!nome) return;
+                    const { error } = await supabase.from("cadeiras").update({ nome }).eq("id", c.id);
+                    if (error) return setErro(/duplicate|unique/i.test(error.message) ? "Já existe uma cadeira com esse nome." : error.message);
+                    setRen(null); setErro(""); setOk("Nome alterado."); carregar();
+                  }}>
+                    <input autoFocus value={ren.nome} onChange={e => setRen({ ...ren, nome: e.target.value })} style={{ maxWidth: 260 }} />
+                    <button className="btn sm primary">Salvar</button><button type="button" className="btn sm" onClick={() => setRen(null)}>Cancelar</button>
+                  </form>
+                : <div><b>{c.nome}</b><div className="muted">{n ? `${n} ${n === 1 ? "peça" : "peças"} na composição` : "Sem ficha ainda"}</div></div>}
+              {ren?.id !== c.id && <div className="row" style={{ gap: 6 }}>
+                <button className="btn sm" title="Editar nome da cadeira" aria-label={`Editar nome de ${c.nome}`} onClick={e => { e.stopPropagation(); setRen({ id: c.id, nome: c.nome }); }}><Pencil size={14} /></button>
+                <span className={"pill " + (n ? "ok" : "cinza")}>{n ? "Ficha pronta" : "Montar ficha"}</span>
+              </div>}
             </div>
           );
         })}
