@@ -33,7 +33,8 @@ const css = `
 
 export default function FichasTecnicas({ perfil, secao }) {
   const aba = secao || "fichas";
-  const [cadeiras, setCadeiras] = useState([]); const [prod, setProd] = useState(null); // formulário de produto: {id?, base, cor_id, qtd}
+  const [cadeiras, setCadeiras] = useState([]); const [excl, setExcl] = useState(new Set());
+  const [prod, setProd] = useState(null); // formulário de produto: {id?, base, cor_id, qtd}
   const [fichas, setFichas] = useState([]);
   const [pecas, setPecas] = useState([]);
   const [materias, setMaterias] = useState([]);
@@ -83,6 +84,18 @@ export default function FichasTecnicas({ perfil, secao }) {
   const saldoDe = (mid) => Number(saldos.find(s => s.materia_id === mid)?.saldo || 0);
   const mat = (id) => materias.find(m => m.id === id);
 
+  async function excluirProdutos(ids) {
+    const nomes = ids.map(id => cadeiras.find(c => c.id === id)?.nome).filter(Boolean);
+    if (!ids.length || !confirm(`Excluir ${ids.length === 1 ? `o produto “${nomes[0]}”` : `${ids.length} produtos`}? A composição deles também será apagada e não dá para desfazer.\n\nProdutos já usados em pedidos ou estoque não são excluídos.`)) return;
+    let feitos = 0; const falhas = [];
+    for (const id of ids) {
+      const { error } = await supabase.rpc("excluir_produto", { p_id: id });
+      if (error) falhas.push(error.message); else feitos++;
+    }
+    setExcl(new Set()); setSel(null);
+    setOk(feitos ? `${feitos} produto(s) excluído(s).` : ""); setErro(falhas.slice(0, 3).join(" ") + (falhas.length > 3 ? ` (+${falhas.length - 3} não excluídos)` : ""));
+    carregar();
+  }
   async function salvarProduto(e) {
     e.preventDefault(); const base = prod.base.trim(), q = parseInt(prod.qtd, 10);
     if (!base) return setErro("Digite o nome do produto.");
@@ -303,12 +316,18 @@ export default function FichasTecnicas({ perfil, secao }) {
       {ok && <div style={{ background: "#dcfce7", color: "#166534", padding: "8px 12px", borderRadius: 8, marginBottom: 10, fontSize: 14 }}>{ok}</div>}
 
       {aba === "fichas" && (<>
+        {cadeiras.filter(c => c.ativo).length > 0 && <div className="row no-print" style={{ margin: "4px 0 10px", flexWrap: "wrap" }}>
+          <label style={{ flexDirection: "row", alignItems: "center", gap: 6, fontSize: 14 }}><input type="checkbox" style={{ width: 18, height: 18 }} checked={excl.size > 0 && excl.size === cadeiras.filter(c => c.ativo).length} onChange={e => setExcl(e.target.checked ? new Set(cadeiras.filter(c => c.ativo).map(c => c.id)) : new Set())} /> Selecionar todos</label>
+          {excl.size > 0 && <button className="btn sm" style={{ color: "#b42318" }} onClick={() => excluirProdutos([...excl])}><Trash2 size={14} /> Excluir selecionados ({excl.size})</button>}
+        </div>}
         {cadeiras.filter(c => c.ativo).map(c => {
           const n = pecasDe(c.id).length, fi = fichaDe(c.id);
           return (
             <div key={c.id} className="cadrow" onClick={() => { setSel(c.id); setErro(""); }}>
-              <div><b>{c.nome}</b><div className="muted">{c.cor_id ? corTxt(cores.find(x => x.id === c.cor_id)) : "Sem tecido definido"}{c.qtd_cadeiras ? ` · ${c.qtd_cadeiras} cadeiras por caixa` : " · quantidade de cadeiras não informada"} · {n ? `${n} ${n === 1 ? "peça" : "peças"} na composição` : "sem composição ainda"}</div></div>
+              <input type="checkbox" aria-label={`Selecionar ${c.nome}`} style={{ width: 18, height: 18, flex: "none" }} checked={excl.has(c.id)} onClick={e => e.stopPropagation()} onChange={e => setExcl(m => { const x = new Set(m); e.target.checked ? x.add(c.id) : x.delete(c.id); return x; })} />
+              <div style={{ flex: 1 }}><b>{c.nome}</b><div className="muted">{c.cor_id ? corTxt(cores.find(x => x.id === c.cor_id)) : "Sem tecido definido"}{c.qtd_cadeiras ? ` · ${c.qtd_cadeiras} cadeiras por caixa` : " · quantidade de cadeiras não informada"} · {n ? `${n} ${n === 1 ? "peça" : "peças"} na composição` : "sem composição ainda"}</div></div>
               <div className="row" style={{ gap: 6 }}>
+                <button className="btn sm" title="Excluir produto" aria-label={`Excluir ${c.nome}`} onClick={e => { e.stopPropagation(); excluirProdutos([c.id]); }}><Trash2 size={14} /></button>
                 <button className="btn sm" title="Editar produto" aria-label={`Editar ${c.nome}`} onClick={e => { e.stopPropagation(); setProd({ id: c.id, base: c.nome_base || c.nome, cor_id: c.cor_id || "", qtd: c.qtd_cadeiras ? String(c.qtd_cadeiras) : "" }); window.scrollTo?.({ top: 0, behavior: "smooth" }); }}><Pencil size={14} /></button>
                 <span className={"pill " + (n ? "ok" : "cinza")}>{n ? "Composição pronta" : "Montar composição"}</span>
               </div>

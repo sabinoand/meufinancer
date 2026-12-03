@@ -18,8 +18,9 @@ import { SECOES } from "./secoes.js";
 import { MODULOS, TODOS, definirVerValores, moduloLiberado } from "./permissoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.38.0";
+const VERSION = "0.38.1";
 const NOVIDADES = [
+  "Produtos: marque um ou vários e clique em Excluir (ou use a lixeira de cada um). Produto já usado em pedido ou estoque não é excluído.",
   "Produtos: no lugar de cadeira agora você cria o PRODUTO (nome, tecido e quantas cadeiras vão na caixa) e monta a composição dentro dele. O pedido escolhe o produto e o tecido vem junto.",
   "Fichas técnicas: nova cadeira escolhendo o tipo e o número do tecido; o nome sai composto (ex.: Luna — Tecido 123).",
   "Fichas técnicas: lápis ao lado de cada cadeira para editar o nome.",
