@@ -7,7 +7,7 @@ export const MODULOS = [
   { k: "estoque", n: "Estoque", d: "Produtos prontos" },
   { k: "materia", n: "Matéria-prima", d: "Tecidos, espumas e insumos" },
   { k: "requisicoes", n: "Requisições", d: "Material retirado e valor devido" },
-  { k: "fichas", n: "Fichas técnicas", d: "Composição de cada caixa" },
+  { k: "fichas", n: "Produtos e fichas", d: "Produtos (caixas) e a composição de cada um" },
   { k: "carregamento", n: "Carregamento", d: "Montagem de cargas" },
   { k: "solicitacoes", n: "Solicitações", d: "Coletas e entregas de material" },
   { k: "rh", n: "RH", d: "Equipe, ponto, vales e 13º" },

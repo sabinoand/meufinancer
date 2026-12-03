@@ -18,8 +18,9 @@ import { SECOES } from "./secoes.js";
 import { MODULOS, TODOS, definirVerValores, moduloLiberado } from "./permissoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.37.4";
+const VERSION = "0.38.0";
 const NOVIDADES = [
+  "Produtos: no lugar de cadeira agora você cria o PRODUTO (nome, tecido e quantas cadeiras vão na caixa) e monta a composição dentro dele. O pedido escolhe o produto e o tecido vem junto.",
   "Fichas técnicas: nova cadeira escolhendo o tipo e o número do tecido; o nome sai composto (ex.: Luna — Tecido 123).",
   "Fichas técnicas: lápis ao lado de cada cadeira para editar o nome.",
   "Fichas técnicas: botão para cadastrar cadeira nova direto na tela (além do cadastro dentro do pedido).",
@@ -211,7 +212,7 @@ function Shell({ perfil, onPerfil, abrirLegal }) {
   const add = (id, nome, desc, icon, g, badge) => itens.push({ id, nome, desc, icon, g, badge });
   if (!almox) { pode("pedidos") && add("pedidos", "Pedidos", "Pedidos de cadeiras e prazos de entrega", ClipboardList, "ped"); pode("calendario") && add("calendario", "Calendário", "Entregas organizadas por data", CalendarDays, "ped"); }
   if (perfil.papel === "fornecedor" || admin) { pode("estoque") && add("estoque", "Estoque", "Produtos prontos e movimentações", Package, "mat"); pode("materia") && add("materia", "Matéria-prima", "Tecidos, espumas e insumos", Layers, "mat"); }
-  if (perfil.papel === "fornecedor") { pode("requisicoes") && add("requisicoes", "Requisições", "Pedidos de material", FileText, "mat"); pode("fichas") && add("fichas", "Fichas técnicas", "Composição de cada caixa e cálculo do pedido", Ruler, "mat"); pode("carregamento") && add("carregamento", "Carregamento", "Como encaixar as caixas no caminhão", Truck, "ped"); }
+  if (perfil.papel === "fornecedor") { pode("requisicoes") && add("requisicoes", "Requisições", "Pedidos de material", FileText, "mat"); pode("fichas") && add("fichas", "Produtos", "Composição de cada caixa e cálculo do pedido", Ruler, "mat"); pode("carregamento") && add("carregamento", "Carregamento", "Como encaixar as caixas no caminhão", Truck, "ped"); }
   if (almox || admin) add("almoxarifado", "Almoxarifado", "Itens, entradas, saídas e notas fiscais", Warehouse, "mat");
   if (perfil.papel === "fornecedor" || almox || admin) pode("solicitacoes") && add("solicitacoes", "Solicitações", "Coletas e entregas de material", PackagePlus, "mat", novas);
   if (perfil.papel === "fornecedor") pode("rh") && add("rh", "RH", "Equipe, ponto, EPI, vales e 13º", UserCheck, "pes");
@@ -653,7 +654,7 @@ function Pedidos({ perfil }) {
     e.preventDefault();
     const linhas = f.linhas.map(l => ({ ...l, n: parseInt(l.caixas, 10) }));
     if (!f.empresa_id || !f.data_entrega) return setErro("Escolha a terceirizada e a data de entrega.");
-    if (linhas.some(l => !l.cadeira_id || !l.cor_id || !l.n || l.n < 1)) return setErro("Em cada item, escolha a cadeira, o tecido e a quantidade de caixas.");
+    if (linhas.some(l => !l.cadeira_id || !l.cor_id || !l.n || l.n < 1)) return setErro("Em cada item, escolha o produto (e o tecido, se pedir) e a quantidade de caixas.");
     const { data: ped, error } = await supabase.from("pedidos").insert({
       empresa_id: f.empresa_id, data_entrega: f.data_entrega, observacao: f.observacao.trim() || null
     }).select().single();
@@ -709,12 +710,18 @@ function Pedidos({ perfil }) {
           </div>
 
           <strong>Itens do pedido</strong>
+          {!cadeiras.some(c => c.ativo) && <div className="muted">Nenhum produto cadastrado. Cadastre em Produtos (menu) antes de lançar o pedido.</div>}
           {f.linhas.map((l, idx) => (
             <div key={l.k} className="row" style={{ alignItems: "flex-end", padding: 10, background: "#fff", borderRadius: 10 }}>
-              <SeletorNovo label="Cadeira" valor={l.cadeira_id} opcoes={opCad} campos={[{ k: "nome", ph: "Nome da cadeira" }]}
-                onChange={v => setLinha(l.k, { cadeira_id: v })} onCriar={criarCadeira} />
-              <SeletorNovo label="Tecido (número)" valor={l.cor_id} opcoes={opCor} campos={[{ k: "numero", ph: "Número do tecido" }, { k: "nome", ph: "Nome do tecido (opcional)" }]}
-                onChange={v => setLinha(l.k, { cor_id: v })} onCriar={criarCor} />
+              <label style={{ flex: 2, minWidth: 220 }}>Produto
+                <select value={l.cadeira_id} onChange={e => { const pr = cadeiras.find(c => c.id === e.target.value); setLinha(l.k, { cadeira_id: e.target.value, cor_id: pr?.cor_id || "" }); }}>
+                  <option value="">— escolha o produto —</option>
+                  {cadeiras.filter(c => c.ativo).map(c => <option key={c.id} value={c.id}>{c.nome}{c.qtd_cadeiras ? ` (${c.qtd_cadeiras} cadeiras/caixa)` : ""}</option>)}
+                </select>
+              </label>
+              {l.cadeira_id && !cadeiras.find(c => c.id === l.cadeira_id)?.cor_id && (
+                <SeletorNovo label="Tecido (número)" valor={l.cor_id} opcoes={opCor} campos={[{ k: "numero", ph: "Número do tecido" }, { k: "nome", ph: "Nome do tecido (opcional)" }]}
+                  onChange={v => setLinha(l.k, { cor_id: v })} onCriar={criarCor} />)}
               <label style={{ width: 110 }}>Caixas<input type="number" min="1" value={l.caixas} onChange={e => setLinha(l.k, { caixas: e.target.value })} /></label>
               {f.linhas.length > 1 && <button type="button" className="btn sm" onClick={() => setF(x => ({ ...x, linhas: x.linhas.filter(y => y.k !== l.k) }))}>Remover</button>}
             </div>
@@ -742,7 +749,7 @@ function Pedidos({ perfil }) {
               <div className="muted">Entrega: {fmtData(p.data_entrega)} {atrasado(p) && <span className="badge off">Atrasado</span>} · {rec}/{total} caixas recebidas</div>
               <table style={{ marginTop: 8 }}><tbody>
                 {its.map(i => (
-                  <tr key={i.id}><td>{nomeCadeira(i.cadeira_id)}</td><td>{corTxt(cores.find(c => c.id === i.cor_id))}</td><td>{i.caixas} cx</td></tr>
+                  <tr key={i.id}><td>{nomeCadeira(i.cadeira_id)}</td><td>{corTxt(cores.find(c => c.id === i.cor_id))}</td><td>{i.caixas} cx{cadeiras.find(c => c.id === i.cadeira_id)?.qtd_cadeiras ? ` · ${i.caixas * cadeiras.find(c => c.id === i.cadeira_id).qtd_cadeiras} cadeiras` : ""}</td></tr>
                 ))}
               </tbody></table>
               {p.observacao && <div className="muted" style={{ marginTop: 6 }}>Obs.: {p.observacao}</div>}

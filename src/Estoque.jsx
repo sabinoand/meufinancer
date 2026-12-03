@@ -392,7 +392,7 @@ export default function Estoque({ perfil, secao }) {
       {modo && (
         <div className="modal-bg"><form onSubmit={salvar} className="card modal" style={{ display: "grid", gap: 10, maxHeight: "90vh", overflowY: "auto" }}>
           <h2 style={{ margin: 0 }}>{modo === "entrada" ? "Entrada — caixas que ficaram prontas" : "Saída — carregando para entrega"}</h2>
-          <label>Cadeira
+          <label>Produto
             <select value={f.cadeira_id} onChange={e => setF({ ...f, cadeira_id: e.target.value, item_id: "" })}>
               <option value="">— escolha —</option>{cadeiras.filter(c => c.ativo).map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
             </select>

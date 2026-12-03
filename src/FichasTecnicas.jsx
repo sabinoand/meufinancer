@@ -10,6 +10,7 @@ const TIPOS = { tecido: "Tecido", espuma: "Espuma", estrutura: "Estrutura", cola
 const ORIGEM = { almoxarifado: "Almoxarifado Cel", externa: "Compra externa" };
 const origemPadrao = (t) => (t === "espuma" || t === "estrutura") ? "externa" : "almoxarifado";
 const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
+const nomeProduto = (base, cor) => cor ? `${base} — Tecido ${cor.numero}` : base;
 const corTxt = (c) => c ? `Tecido ${c.numero}${c.nome ? " – " + c.nome : ""}` : "—";
 
 const css = `
@@ -32,7 +33,7 @@ const css = `
 
 export default function FichasTecnicas({ perfil, secao }) {
   const aba = secao || "fichas";
-  const [cadeiras, setCadeiras] = useState([]); const [novaCad, setNovaCad] = useState(""); const [ren, setRen] = useState(null); const [novaTec, setNovaTec] = useState("");
+  const [cadeiras, setCadeiras] = useState([]); const [prod, setProd] = useState(null); // formulário de produto: {id?, base, cor_id, qtd}
   const [fichas, setFichas] = useState([]);
   const [pecas, setPecas] = useState([]);
   const [materias, setMaterias] = useState([]);
@@ -82,6 +83,18 @@ export default function FichasTecnicas({ perfil, secao }) {
   const saldoDe = (mid) => Number(saldos.find(s => s.materia_id === mid)?.saldo || 0);
   const mat = (id) => materias.find(m => m.id === id);
 
+  async function salvarProduto(e) {
+    e.preventDefault(); const base = prod.base.trim(), q = parseInt(prod.qtd, 10);
+    if (!base) return setErro("Digite o nome do produto.");
+    if (!prod.cor_id) return setErro("Escolha o tecido.");
+    if (!q || q < 1) return setErro("Informe quantas cadeiras vão na caixa.");
+    const nome = nomeProduto(base, cores.find(c => c.id === prod.cor_id));
+    const dados = { nome, nome_base: base, cor_id: prod.cor_id, qtd_cadeiras: q };
+    const { error } = prod.id ? await supabase.from("cadeiras").update(dados).eq("id", prod.id) : await supabase.from("cadeiras").insert(dados);
+    if (error) return setErro(/duplicate|unique/i.test(error.message) ? "Já existe um produto com esse nome e tecido." : error.message);
+    if (prod.id) await supabase.from("fichas").update({ por_caixa: q }).eq("cadeira_id", prod.id).eq("empresa_id", perfil.empresa_id);
+    setProd(null); setErro(""); setOk(`Produto “${nome}” salvo.`); carregar();
+  }
   async function garantirFicha(cadeira_id, por_caixa) {
     const ex = fichaDe(cadeira_id);
     if (ex) return ex;
@@ -105,7 +118,7 @@ export default function FichasTecnicas({ perfil, secao }) {
     if (!f.un) return setErro("Informe a unidade.");
         setBusy(true);
     try {
-      const fi = await garantirFicha(cadSel.id);
+      const fi = await garantirFicha(cadSel.id, cadSel.qtd_cadeiras);
       const dados = { nome: f.nome.trim(), tipo: f.tipo, materia_id: f.tipo === "tecido" ? null : (f.materia_id || null), quantidade: q, unidade: f.un, origem: f.origem,
         fornecedor: f.origem === "externa" ? (f.fornecedor.trim() || null) : null, observacao: f.obs.trim() || null };
       const { error } = f.id
@@ -125,14 +138,14 @@ export default function FichasTecnicas({ perfil, secao }) {
   // ---------- cálculo ----------
   const marcadosEf = marcados || pedidos.map(p => p.id);
   const calc = useMemo(() => {
-    const linhas = new Map(); const semFicha = new Set(); let cadeirasTot = 0;
+    const linhas = new Map(); const semFicha = new Set(); let cadeirasTot = 0, cadeirasUn = 0;
     for (const ped of pedidos.filter(p => marcadosEf.includes(p.id))) {
       for (const it of pedItens.filter(i => i.pedido_id === ped.id)) {
         const rest = it.caixas - it.caixas_recebidas; if (rest <= 0) continue;
         const cad = cadeiras.find(c => c.id === it.cadeira_id); const fi = fichaDe(it.cadeira_id);
         const ps = fi ? pecas.filter(p => p.ficha_id === fi.id) : [];
         if (!fi || !ps.length) { semFicha.add(cad?.nome || "?"); continue; }
-        const nCad = rest; cadeirasTot += nCad;
+        const nCad = rest; cadeirasTot += nCad; cadeirasUn += rest * (cad?.qtd_cadeiras || 0);
         const cor = cores.find(c => c.id === it.cor_id);
         for (const p of ps) {
           const q = nCad * Number(p.quantidade);
@@ -154,7 +167,7 @@ export default function FichasTecnicas({ perfil, secao }) {
       const saldo = l.materia ? saldoDe(l.materia.id) : 0;
       return { ...l, saldo, falta: Math.max(l.necessario - saldo, 0), vinculado: !!l.materia };
     }).sort((a, b) => (b.falta > 0) - (a.falta > 0) || a.rotulo.localeCompare(b.rotulo));
-    return { lista, semFicha: [...semFicha], cadeirasTot };
+    return { lista, semFicha: [...semFicha], cadeirasTot, cadeirasUn };
   }, [pedidos, pedItens, marcadosEf, cadeiras, fichas, pecas, cores, materias, saldos]);
 
   const faltasAlmox = calc.lista.filter(l => l.falta > 0 && l.origem === "almoxarifado");
@@ -191,7 +204,7 @@ export default function FichasTecnicas({ perfil, secao }) {
       <div className="card">
         <style>{css}</style>
         <div className="row no-print" style={{ justifyContent: "space-between", marginBottom: 12 }}>
-          <button className="btn sm" onClick={() => { setSel(null); setErro(""); }}><ArrowLeft size={14} /> Fichas</button>
+          <button className="btn sm" onClick={() => { setSel(null); setErro(""); }}><ArrowLeft size={14} /> Produtos</button>
           <div className="row">
             <button className="btn" onClick={() => window.print()} disabled={!pecasSel.length}><Printer size={14} /> Imprimir ficha</button>
             <button className="btn primary" onClick={() => abrirPeca(null)}><Plus size={14} /> Adicionar peça</button>
@@ -201,7 +214,7 @@ export default function FichasTecnicas({ perfil, secao }) {
         <div className="folha print-area">
           <h3>COMPOSIÇÃO DA CAIXA{empresa ? ` · ${empresa.nome.toUpperCase()}` : ""}</h3>
           <h1>{cadSel.nome}</h1>
-          <div className="muted">Composição de 1 caixa · {pecasSel.length} {pecasSel.length === 1 ? "peça" : "peças"}</div>
+          <div className="muted">{cadSel.cor_id ? corTxt(cores.find(x => x.id === cadSel.cor_id)) + " · " : ""}{cadSel.qtd_cadeiras ? `${cadSel.qtd_cadeiras} cadeiras por caixa · ` : ""}Composição de 1 caixa · {pecasSel.length} {pecasSel.length === 1 ? "peça" : "peças"}</div>
           {pecasSel.length === 0 && <p className="muted no-print">Ainda não há peças. Clique em "Adicionar peça" (tecido, espuma do assento, espuma do encosto, estrutura, cola...) — tudo por caixa.</p>}
           {pecasSel.length > 0 && (
             <div style={{ overflowX: "auto", marginTop: 10 }}>
@@ -263,23 +276,28 @@ export default function FichasTecnicas({ perfil, secao }) {
   return (
     <div className="card">
       <style>{css}</style>
-      <h2 style={{ margin: 0 }}>Fichas técnicas</h2>
-      <div className="muted">Composição de cada caixa e cálculo do material dos pedidos</div>
-      <form className="row" style={{ margin: "10px 0" }} onSubmit={async (e) => {
-        e.preventDefault(); const tipo = novaCad.trim(); if (!tipo) return;
-        const tec = cores.find(c => c.id === novaTec); const nome = tec ? `${tipo} — Tecido ${tec.numero}` : tipo;
-        const { error } = await supabase.from("cadeiras").insert({ nome });
-        if (error) return setErro(/duplicate|unique/i.test(error.message) ? "Essa cadeira já existe." : error.message);
-        setNovaCad(""); setNovaTec(""); setErro(""); setOk(`Cadeira “${nome}” cadastrada.`); carregar();
-      }}>
-        <input placeholder="Tipo de cadeira (ex.: Luna)" value={novaCad} onChange={e => setNovaCad(e.target.value)} style={{ maxWidth: 240 }} />
-        <select value={novaTec} onChange={e => setNovaTec(e.target.value)} style={{ maxWidth: 240 }} aria-label="Tecido">
-          <option value="">Tecido (opcional)</option>
-          {cores.filter(c => c.ativo).map(c => <option key={c.id} value={c.id}>{corTxt(c)}</option>)}
-        </select>
-        {novaCad.trim() && <span className="muted">Vai se chamar: <b>{novaCad.trim()}{novaTec && cores.find(c => c.id === novaTec) ? ` — Tecido ${cores.find(c => c.id === novaTec).numero}` : ""}</b></span>}
-        <button className="btn sm primary" disabled={!novaCad.trim()}>+ Nova cadeira</button>
-      </form>
+      <h2 style={{ margin: 0 }}>Produtos</h2>
+      <div className="muted">Cada produto é uma caixa: nome, tecido e quantas cadeiras vão nela. Dentro dele você monta a composição e calcula o material dos pedidos.</div>
+      {!prod && <div style={{ margin: "10px 0" }}><button className="btn primary" onClick={() => setProd({ base: "", cor_id: "", qtd: "" })}><Plus size={14} /> Novo produto</button></div>}
+      {prod && <form className="card" style={{ background: "#f7f9ff", margin: "10px 0", display: "grid", gap: 10 }} onSubmit={salvarProduto}>
+        <h3 style={{ margin: 0 }}>{prod.id ? "Editar produto" : "Novo produto"}</h3>
+        <label>Nome do produto<input autoFocus value={prod.base} onChange={e => setProd({ ...prod, base: e.target.value })} placeholder="Ex.: Luna com pé" /></label>
+        <label>Tecido
+          <select value={prod.cor_id} onChange={e => setProd({ ...prod, cor_id: e.target.value })}>
+            <option value="">— escolha o tecido —</option>
+            {cores.filter(c => c.ativo || c.id === prod.cor_id).map(c => <option key={c.id} value={c.id}>{corTxt(c)}</option>)}
+          </select>
+        </label>
+        <label>Quantas cadeiras vão na caixa?
+          <div className="row" style={{ gap: 6 }}>
+            <input type="number" min="1" step="1" value={prod.qtd} onChange={e => setProd({ ...prod, qtd: e.target.value })} style={{ width: 110 }} />
+            {[2, 4].map(n => <button key={n} type="button" className={"btn sm" + (String(prod.qtd) === String(n) ? " primary" : "")} onClick={() => setProd({ ...prod, qtd: String(n) })}>{n}</button>)}
+          </div>
+        </label>
+        {prod.base.trim() && <div className="muted">Vai se chamar: <b>{nomeProduto(prod.base.trim(), cores.find(c => c.id === prod.cor_id))}</b>{prod.qtd ? ` · ${prod.qtd} cadeiras por caixa` : ""}</div>}
+        <div className="muted">Depois de salvar, clique no produto para montar a composição (tecido, estrutura, espuma, cola...) por caixa.</div>
+        <div className="row"><button className="btn primary">Salvar produto</button><button type="button" className="btn" onClick={() => { setProd(null); setErro(""); }}>Cancelar</button></div>
+      </form>}
       
       {erro && <div className="err" style={{ marginBottom: 10 }}>{erro}</div>}
       {ok && <div style={{ background: "#dcfce7", color: "#166534", padding: "8px 12px", borderRadius: 8, marginBottom: 10, fontSize: 14 }}>{ok}</div>}
@@ -288,26 +306,16 @@ export default function FichasTecnicas({ perfil, secao }) {
         {cadeiras.filter(c => c.ativo).map(c => {
           const n = pecasDe(c.id).length, fi = fichaDe(c.id);
           return (
-            <div key={c.id} className="cadrow" onClick={() => { if (ren?.id !== c.id) { setSel(c.id); setErro(""); } }}>
-              {ren?.id === c.id
-                ? <form className="row" style={{ flex: 1 }} onClick={e => e.stopPropagation()} onSubmit={async (e) => {
-                    e.preventDefault(); const nome = ren.nome.trim(); if (!nome) return;
-                    const { error } = await supabase.from("cadeiras").update({ nome }).eq("id", c.id);
-                    if (error) return setErro(/duplicate|unique/i.test(error.message) ? "Já existe uma cadeira com esse nome." : error.message);
-                    setRen(null); setErro(""); setOk("Nome alterado."); carregar();
-                  }}>
-                    <input autoFocus value={ren.nome} onChange={e => setRen({ ...ren, nome: e.target.value })} style={{ maxWidth: 260 }} />
-                    <button className="btn sm primary">Salvar</button><button type="button" className="btn sm" onClick={() => setRen(null)}>Cancelar</button>
-                  </form>
-                : <div><b>{c.nome}</b><div className="muted">{n ? `${n} ${n === 1 ? "peça" : "peças"} na composição` : "Sem ficha ainda"}</div></div>}
-              {ren?.id !== c.id && <div className="row" style={{ gap: 6 }}>
-                <button className="btn sm" title="Editar nome da cadeira" aria-label={`Editar nome de ${c.nome}`} onClick={e => { e.stopPropagation(); setRen({ id: c.id, nome: c.nome }); }}><Pencil size={14} /></button>
-                <span className={"pill " + (n ? "ok" : "cinza")}>{n ? "Ficha pronta" : "Montar ficha"}</span>
-              </div>}
+            <div key={c.id} className="cadrow" onClick={() => { setSel(c.id); setErro(""); }}>
+              <div><b>{c.nome}</b><div className="muted">{c.cor_id ? corTxt(cores.find(x => x.id === c.cor_id)) : "Sem tecido definido"}{c.qtd_cadeiras ? ` · ${c.qtd_cadeiras} cadeiras por caixa` : " · quantidade de cadeiras não informada"} · {n ? `${n} ${n === 1 ? "peça" : "peças"} na composição` : "sem composição ainda"}</div></div>
+              <div className="row" style={{ gap: 6 }}>
+                <button className="btn sm" title="Editar produto" aria-label={`Editar ${c.nome}`} onClick={e => { e.stopPropagation(); setProd({ id: c.id, base: c.nome_base || c.nome, cor_id: c.cor_id || "", qtd: c.qtd_cadeiras ? String(c.qtd_cadeiras) : "" }); window.scrollTo?.({ top: 0, behavior: "smooth" }); }}><Pencil size={14} /></button>
+                <span className={"pill " + (n ? "ok" : "cinza")}>{n ? "Composição pronta" : "Montar composição"}</span>
+              </div>
             </div>
           );
         })}
-        {!cadeiras.filter(c => c.ativo).length && <p className="muted">Nenhuma cadeira cadastrada ainda. Cadastre acima, ou elas aparecem aqui quando alguém as cadastra em um pedido.</p>}
+        {!cadeiras.filter(c => c.ativo).length && <p className="muted">Nenhum produto cadastrado ainda. Clique em “Novo produto”.</p>}
       </>)}
 
       {aba === "calcular" && (<>
@@ -326,7 +334,7 @@ export default function FichasTecnicas({ perfil, secao }) {
         {calc.semFicha.length > 0 && <div className="err" style={{ margin: "10px 0" }}><AlertTriangle size={14} /> Sem ficha técnica (não entram no cálculo): {calc.semFicha.join(", ")}</div>}
 
         {calc.lista.length > 0 && (<>
-          <h3 style={{ margin: "16px 0 6px" }}>Material necessário — {calc.cadeirasTot} caixas</h3>
+          <h3 style={{ margin: "16px 0 6px" }}>Material necessário — {calc.cadeirasTot} caixas{calc.cadeirasUn ? ` (${calc.cadeirasUn} cadeiras)` : ""}</h3>
           <div style={{ overflowX: "auto" }}>
             <table>
               <thead><tr><th>Material</th><th>Precisa</th><th>No estoque</th><th>Falta</th><th>Origem</th></tr></thead>

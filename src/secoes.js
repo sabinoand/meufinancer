@@ -4,7 +4,7 @@ export const SECOES = {
   estoque: EST, materia: EST, almoxarifado: EST,
   carregamento: [{ k: "plano", n: "Planejar" }, { k: "hist", n: "Salvos" }, { h: "Cadastros" }, { k: "cam", n: "Caminhões" }, { k: "cx", n: "Tipos de caixa" }],
   financeiro: [{ k: "indicadores", n: "Indicadores" }, { k: "visao", n: "Visão geral" }, { h: "Contas" }, { k: "pagar", n: "Contas a pagar" }, { k: "receber", n: "Contas a receber" }, { k: "duplicatas", n: "Duplicatas por cliente/fornecedor" }, { k: "repeticoes", n: "Repetições automáticas" }, { h: "Caixa e bancos" }, { k: "contas", n: "Contas e saldos" }, { k: "cheques", n: "Cheques" }, { k: "movimentos", n: "Transferências e avulsos" }, { k: "conciliar", n: "Conciliar com o extrato" }, { h: "Análises" }, { k: "fluxo", n: "Fluxo projetado" }, { k: "resultado", n: "Resultado por grupo" }, { k: "categorias", n: "Categorias e grupos" }, { k: "exportar", n: "Exportar" }],
-  fichas: [{ k: "fichas", n: "Fichas das cadeiras" }, { k: "calcular", n: "Calcular pedidos" }],
+  fichas: [{ k: "fichas", n: "Produtos e composição" }, { k: "calcular", n: "Calcular pedidos" }],
   rh: [
     { k: "visao", n: "Visão geral" },
     { h: "Equipe" }, { k: "func", n: "Funcionários" }, { k: "setores", n: "Setores" },
