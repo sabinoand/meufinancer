@@ -18,10 +18,10 @@ import { SECOES } from "./secoes.js";
 import { MODULOS, TODOS, definirVerValores, moduloLiberado } from "./permissoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.39.0";
+const VERSION = "0.40.0";
 const NOVIDADES = [
-  "Financeiro: cadastro de fornecedores e clientes, escolhidos ao lançar a conta.",
-  "Financeiro: relatório Gastos por fornecedor (quanto você pagou a cada um).",
+  "Produtos agora são só nome e tipo da caixa; o tecido é escolhido no pedido e no estoque.",
+  "Composição: dá para informar metragem diferente para um tecido específico.",
 ];
 const PAPEIS = { pendente: "Aguardando liberação", admin: "Administrador", cel: "Cel Móveis", fornecedor: "Terceirizada", almoxarife: "Almoxarife (Cel)" };
 
@@ -689,7 +689,7 @@ function Pedidos({ perfil }) {
                   {cadeiras.filter(c => c.ativo).map(c => <option key={c.id} value={c.id}>{c.nome}{c.qtd_cadeiras ? ` (${c.qtd_cadeiras} cadeiras/caixa)` : ""}</option>)}
                 </select>
               </label>
-              {l.cadeira_id && !cadeiras.find(c => c.id === l.cadeira_id)?.cor_id && (
+              {l.cadeira_id && (
                 <SeletorNovo label="Tecido (número)" valor={l.cor_id} opcoes={opCor} campos={[{ k: "numero", ph: "Número do tecido" }, { k: "nome", ph: "Nome do tecido (opcional)" }]}
                   onChange={v => setLinha(l.k, { cor_id: v })} onCriar={criarCor} />)}
               <label style={{ width: 110 }}>Caixas<input type="number" min="1" value={l.caixas} onChange={e => setLinha(l.k, { caixas: e.target.value })} /></label>
