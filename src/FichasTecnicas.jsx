@@ -44,6 +44,7 @@ export default function FichasTecnicas({ perfil, secao }) {
   const [pedidos, setPedidos] = useState([]);
   const [pedItens, setPedItens] = useState([]);
   const [cores, setCores] = useState([]);
+  const [copia, setCopia] = useState(null);
   const [pecaTec, setPecaTec] = useState([]); // metragem diferente por tecido
   const [almoxItens, setAlmoxItens] = useState([]);
   const [empresa, setEmpresa] = useState(null);
@@ -154,6 +155,35 @@ export default function FichasTecnicas({ perfil, secao }) {
     } catch (er) { setErro(er.message); }
     setBusy(false);
   }
+  function abrirCopia(modo) { setCopia({ modo, ids: [], subst: modo === "de" ? true : false }); setErro(""); setModal({ tipo: "copia" }); }
+  async function copiarComposicao(e) {
+    e.preventDefault();
+    if (!copia.ids.length) return setErro(copia.modo === "de" ? "Escolha o produto de onde copiar." : "Escolha para quais produtos copiar.");
+    setBusy(true);
+    try {
+      const origem = copia.modo === "de" ? copia.ids[0] : cadSel.id;
+      const destinos = copia.modo === "de" ? [cadSel.id] : copia.ids;
+      const pOrig = pecasDe(origem);
+      if (!pOrig.length) throw new Error("O produto de origem ainda não tem composição.");
+      let n = 0;
+      for (const did of destinos) {
+        const d = cadeiras.find(c => c.id === did);
+        const fi = await garantirFicha(did, d?.qtd_cadeiras);
+        if (copia.subst) { const { error } = await supabase.from("ficha_pecas").delete().eq("ficha_id", fi.id); if (error) throw error; }
+        let num0 = copia.subst ? 0 : pecas.filter(p => p.ficha_id === fi.id).length;
+        for (const p of pOrig) {
+          const { id, created_at, ficha_id, empresa_id, numero, ...resto } = p;
+          const { data: nova, error } = await supabase.from("ficha_pecas").insert({ ...resto, ficha_id: fi.id, empresa_id: perfil.empresa_id, numero: ++num0 }).select("id").single();
+          if (error) throw error;
+          const ov = pecaTec.filter(x => x.peca_id === p.id);
+          if (ov.length) { const { error: e2 } = await supabase.from("ficha_peca_tecidos").insert(ov.map(x => ({ peca_id: nova.id, empresa_id: perfil.empresa_id, cor_id: x.cor_id, quantidade: x.quantidade }))); if (e2) throw e2; }
+        }
+        n++;
+      }
+      setModal(null); setCopia(null); setErro(""); setOk(`Composição copiada para ${n} produto${n > 1 ? "s" : ""}.`); carregar();
+    } catch (er) { setErro(er.message); }
+    setBusy(false);
+  }
   async function excluirPeca(p) {
     if (!confirm(`Remover a peça "${p.nome}" da ficha?`)) return;
     const { error } = await supabase.from("ficha_pecas").delete().eq("id", p.id);
@@ -230,13 +260,16 @@ export default function FichasTecnicas({ perfil, secao }) {
       <div className="card">
         <style>{css}</style>
         <div className="row no-print" style={{ justifyContent: "space-between", marginBottom: 12 }}>
-          <button className="btn sm" onClick={() => { setSel(null); setErro(""); }}><ArrowLeft size={14} /> Produtos</button>
+          <button className="btn sm" onClick={() => { setSel(null); setErro(""); setOk(""); }}><ArrowLeft size={14} /> Produtos</button>
           <div className="row">
+            <button className="btn" onClick={() => abrirCopia("de")}><Copy size={14} /> Copiar de outro produto</button>
+            <button className="btn" onClick={() => abrirCopia("para")} disabled={!pecasSel.length}><Copy size={14} /> Copiar para outros</button>
             <button className="btn" onClick={() => window.print()} disabled={!pecasSel.length}><Printer size={14} /> Imprimir ficha</button>
             <button className="btn primary" onClick={() => abrirPeca(null)}><Plus size={14} /> Adicionar peça</button>
           </div>
         </div>
         {erro && !modal && <div className="err no-print" style={{ marginBottom: 10 }}>{erro}</div>}
+        {ok && !modal && <div className="no-print" style={{ background: "#dcfce7", color: "#166534", padding: "8px 12px", borderRadius: 8, marginBottom: 10, fontSize: 14 }}>{ok}</div>}
         <div className="folha print-area">
           <h3>COMPOSIÇÃO DA CAIXA{empresa ? ` · ${empresa.nome.toUpperCase()}` : ""}</h3>
           <h1>{cadSel.nome}</h1>
@@ -265,6 +298,27 @@ export default function FichasTecnicas({ perfil, secao }) {
             </div>
           )}
         </div>
+
+        {modal?.tipo === "copia" && copia && (
+          <div className="modal-bg"><form onSubmit={copiarComposicao} className="card modal wide" style={{ display: "grid", gap: 10 }}>
+            <h2 style={{ margin: 0 }}>{copia.modo === "de" ? `Copiar composição para ${cadSel.nome}` : `Copiar a composição de ${cadSel.nome}`}</h2>
+            <div className="muted">{copia.modo === "de" ? "Escolha o produto de onde vem a composição." : "Escolha os produtos que vão receber estas peças."} A metragem por tecido também é copiada.</div>
+            <div style={{ maxHeight: 280, overflowY: "auto", display: "grid", gap: 4, border: "1px solid #eceef3", borderRadius: 10, padding: 8 }}>
+              {cadeiras.filter(c => c.ativo && c.id !== cadSel.id && (copia.modo === "para" || pecasDe(c.id).length)).map(c => {
+                const np = pecasDe(c.id).length, on = copia.ids.includes(c.id);
+                return <label key={c.id} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <input type={copia.modo === "de" ? "radio" : "checkbox"} name="orig" checked={on} onChange={() => setCopia(x => ({ ...x, ids: x.modo === "de" ? [c.id] : on ? x.ids.filter(i => i !== c.id) : [...x.ids, c.id] }))} />
+                  <span><b>{c.nome}</b> <span className="muted">· {np ? `${np} ${np === 1 ? "peça" : "peças"}` : "sem composição"}</span></span>
+                </label>;
+              })}
+              {!cadeiras.some(c => c.ativo && c.id !== cadSel.id && (copia.modo === "para" || pecasDe(c.id).length)) && <div className="muted">Nenhum outro produto {copia.modo === "de" ? "com composição" : "cadastrado"}.</div>}
+            </div>
+            <label style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={copia.subst} onChange={e => setCopia({ ...copia, subst: e.target.checked })} />
+              {copia.modo === "de" ? "Apagar as peças que este produto já tem" : "Apagar as peças que os produtos escolhidos já têm"} (se desmarcar, as peças copiadas entram depois das existentes)</label>
+            {erro && <div className="err">{erro}</div>}
+            <div className="row"><button className="btn primary" disabled={busy}>{busy ? "Copiando..." : "Copiar composição"}</button><button type="button" className="btn" onClick={() => { setModal(null); setCopia(null); setErro(""); }}>Cancelar</button></div>
+          </form></div>
+        )}
 
         {modal?.tipo === "peca" && (
           <div className="modal-bg"><form onSubmit={salvarPeca} className="card modal wide" style={{ display: "grid", gap: 10 }}>

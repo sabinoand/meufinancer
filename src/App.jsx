@@ -18,10 +18,9 @@ import { SECOES } from "./secoes.js";
 import { MODULOS, TODOS, definirVerValores, moduloLiberado } from "./permissoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.40.0";
+const VERSION = "0.41.0";
 const NOVIDADES = [
-  "Produtos agora são só nome e tipo da caixa; o tecido é escolhido no pedido e no estoque.",
-  "Composição: dá para informar metragem diferente para um tecido específico.",
+  "Produtos: copiar a composição de um produto para outro (ou para vários).",
 ];
 const PAPEIS = { pendente: "Aguardando liberação", admin: "Administrador", cel: "Cel Móveis", fornecedor: "Terceirizada", almoxarife: "Almoxarife (Cel)" };
 
