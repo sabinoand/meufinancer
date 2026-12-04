@@ -4,6 +4,7 @@ import { supabase } from "./supabaseClient.js";
 import { mv, definirOculto, lerOculto, gravarOculto } from "./finPriv.js";
 import { Estilos, Kpi, Pill, Modal, parseMoney, fmtData, hoje, diasEntre, addMeses, buscarTudo } from "./rhLib.jsx";
 import { tituloSecao } from "./secoes.js";
+import { CampoPessoa, Pessoas, GastosFornecedor } from "./FinPessoas.jsx";
 import { Categorias, Resultado, Repeticoes, CampoCategoria, nomeCategoria } from "./FinCategorias.jsx";
 import { Movimentacoes, Fluxo, Conciliar, Exportar } from "./FinMais.jsx";
 import { Indicadores, Duplicatas } from "./FinPaineis.jsx";
@@ -24,7 +25,7 @@ function useFin(perfil) {
   const carregar = useCallback(async () => {
     try {
       if (perfil.papel === "fornecedor") await supabase.rpc("fin_gerar_recorrencias", { p_dias: 90 }); // cria as contas que se repetem (quinzena, 5º dia útil...)
-      const [contas, titulos, saldos, grupos, categorias, recorrencias, movimentos, cheques] = await Promise.all([
+      const [contas, titulos, saldos, grupos, categorias, recorrencias, movimentos, cheques, pessoas] = await Promise.all([
         buscarTudo(() => supabase.from("fin_contas").select("*").order("nome")),
         buscarTudo(() => supabase.from("fin_titulos").select("*").order("vencimento").order("created_at")),
         buscarTudo(() => supabase.from("fin_saldos").select("*")),
@@ -33,8 +34,9 @@ function useFin(perfil) {
         buscarTudo(() => supabase.from("fin_recorrencias").select("*").order("descricao")),
         buscarTudo(() => supabase.from("fin_movimentos").select("*").order("data", { ascending: false }).order("created_at", { ascending: false })),
         buscarTudo(() => supabase.from("fin_cheques").select("*").order("created_at", { ascending: false })),
+        buscarTudo(() => supabase.from("fin_pessoas").select("*").order("nome")),
       ]);
-      setD({ contas, titulos, grupos, categorias, recorrencias, movimentos, cheques, saldo: new Map(saldos.map(s => [s.conta_id, Number(s.saldo)])) }); setErro("");
+      setD({ contas, titulos, grupos, categorias, recorrencias, movimentos, cheques, pessoas, saldo: new Map(saldos.map(s => [s.conta_id, Number(s.saldo)])) }); setErro("");
     } catch (e) { setErro(e.message || "Erro ao carregar."); }
   }, [perfil.papel]);
   useEffect(() => { carregar(); }, [carregar]);
@@ -62,6 +64,8 @@ export default function Financeiro({ perfil, secao, irPara }) {
       {sec === "repeticoes" && <Repeticoes {...p} />}
       {sec === "indicadores" && <Indicadores {...p} />}
       {sec === "duplicatas" && <Duplicatas {...p} />}
+      {sec === "pessoas" && <Pessoas {...p} />}
+      {sec === "gastos" && <GastosFornecedor {...p} />}
       {sec === "cheques" && <Cheques {...p} />}
       {sec === "movimentos" && <Movimentacoes {...p} />}
       {sec === "fluxo" && <Fluxo {...p} />}
@@ -162,13 +166,13 @@ function Titulos({ fin, tipo, irPara }) {
   }, [todas, filtro, q, fcat, fin.categorias]); // eslint-disable-line
   const contasAtivas = fin.contas.filter(c => c.ativa);
 
-  function novo() { setErro(""); setForm({ tipo, descricao: "", pessoa: "", valor: "", vencimento: h, categoria_id: "", obs: "", modo: "uma", qtd: "2" }); }
-  function editar(x) { setErro(""); setForm({ id: x.id, tipo, pago: x.status === "pago", descricao: x.descricao, pessoa: x.pessoa || "", valor: String(x.valor).replace(".", ","), vencimento: x.vencimento || "", categoria_id: x.categoria_id || "", obs: x.observacao || "", modo: "uma", qtd: "1", conta_id: x.conta_id || "", forma: x.forma || "", data_baixa: x.data_baixa || "", valor_baixa: x.valor_baixa != null ? String(x.valor_baixa).replace(".", ",") : "" }); }
+  function novo() { setErro(""); setForm({ tipo, descricao: "", pessoa: "", pessoa_id: "", valor: "", vencimento: h, categoria_id: "", obs: "", modo: "uma", qtd: "2" }); }
+  function editar(x) { setErro(""); setForm({ id: x.id, tipo, pago: x.status === "pago", descricao: x.descricao, pessoa: x.pessoa || "", pessoa_id: x.pessoa_id || "", valor: String(x.valor).replace(".", ","), vencimento: x.vencimento || "", categoria_id: x.categoria_id || "", obs: x.observacao || "", modo: "uma", qtd: "1", conta_id: x.conta_id || "", forma: x.forma || "", data_baixa: x.data_baixa || "", valor_baixa: x.valor_baixa != null ? String(x.valor_baixa).replace(".", ",") : "" }); }
   async function salvar() {
     const valor = parseMoney(form.valor || ""); const n = form.modo === "uma" ? 1 : parseInt(form.qtd, 10);
     if (!form.descricao.trim()) return setErro("Informe a descrição."); if (!valor || valor <= 0) return setErro("Informe o valor.");
     if (!form.vencimento && n > 1) return setErro("Informe o primeiro vencimento."); if (!n || n < 1 || n > 120) return setErro("Quantidade de vezes inválida (1 a 120).");
-    const base = { descricao: form.descricao.trim(), pessoa: form.pessoa.trim() || null, categoria_id: form.categoria_id || null, observacao: form.obs.trim() || null };
+    const base = { descricao: form.descricao.trim(), pessoa: (form.pessoa || "").trim() || null, pessoa_id: form.pessoa_id || null, categoria_id: form.categoria_id || null, observacao: form.obs.trim() || null };
     setBusy(true); let error;
     if (form.id) {
       ({ error } = await supabase.from("fin_titulos").update({ ...base, vencimento: form.vencimento || null, ...(form.pago ? {} : { valor }) }).eq("id", form.id));
@@ -260,7 +264,7 @@ function Titulos({ fin, tipo, irPara }) {
 
       {form && <Modal titulo={form.id ? "Editar conta" : T.novo} onClose={() => setForm(null)} onSubmit={salvar} erro={erro} busy={busy}>
         <label>Descrição<input value={form.descricao} onChange={e => setForm({ ...form, descricao: e.target.value })} placeholder={tipo === "pagar" ? "Ex.: Energia, aluguel, tecido..." : "Ex.: Pedido 123, serviço..."} autoFocus /></label>
-        <label>{T.pessoa}<input value={form.pessoa} onChange={e => setForm({ ...form, pessoa: e.target.value })} /></label>
+        <CampoPessoa fin={fin} tipo={tipo} value={form.pessoa_id} onChange={v => setForm({ ...form, ...v })} />
         <div className="g2">
           <label>Valor (R$){form.pago && <span className="muted"> — para mudar, desfaça a baixa</span>}<input inputMode="decimal" value={form.valor} disabled={form.pago} onChange={e => setForm({ ...form, valor: e.target.value })} /></label>
           <label>{form.id || form.modo === "uma" ? "Vencimento (pode ficar em branco)" : "Primeiro vencimento"}<input type="date" value={form.vencimento} onChange={e => setForm({ ...form, vencimento: e.target.value })} /></label>

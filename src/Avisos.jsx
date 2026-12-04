@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, Sparkles, PackagePlus, Wallet, Check } from "lucide-react";
+import { Bell, Sparkles, PackagePlus, Wallet, Check, Megaphone } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
 import { brl, fmtData, hoje, addDias } from "./rhLib.jsx";
 
@@ -103,6 +103,57 @@ export default function Avisos({ avisos, ir }) {
             {novo && <button className="btn sm" onClick={() => marcar([a.chave])}>Li</button>}
           </div>
         </div>); })}
+    </div>
+  );
+}
+
+// Janela de aviso (como um "aviso do sistema"): aparece ao entrar, um por vez, até clicar em Lida.
+// Só entram novidades, retiradas e pagamentos urgentes/de atenção que já existiam ao abrir o sistema;
+// o resto continua só no sino, para não interromper quem está trabalhando.
+const pop = `.avp{position:fixed;inset:0;z-index:300;background:rgba(5,10,25,.62);display:grid;place-items:center;padding:16px;animation:avpf .18s ease-out}
+@keyframes avpf{from{opacity:0}to{opacity:1}}
+.avp .box{width:min(560px,100%);border-radius:16px;overflow:hidden;background:#fff;box-shadow:0 24px 70px rgba(0,0,0,.45)}
+.avp .top{display:flex;gap:14px;align-items:center;padding:20px 24px;background:linear-gradient(135deg,#0b1f55,#16398a);color:#fff}
+.avp .top .ic{flex:none;width:44px;height:44px;border-radius:12px;background:#fff;color:#0b1f55;display:grid;place-items:center}
+.avp .top small{display:block;font-size:11px;letter-spacing:.08em;font-weight:700;opacity:.8}
+.avp .top h2{margin:2px 0 0;font-size:19px;line-height:1.25}
+.avp .corpo{padding:18px 24px;font-size:15px;line-height:1.5;color:#1c2333}
+.avp .corpo ul{margin:0;padding-left:20px}.avp .corpo li{margin:4px 0}
+.avp .mais{margin-top:8px;font-size:13px;color:#6b7385}
+.avp .rod{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 24px 18px;border-top:1px solid #eceef3}
+.avp .rod .data{font-size:13px;color:#6b7385;font-weight:600}`;
+const resumo = (t, n = 95) => (t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t);
+
+export function AvisoPopup({ avisos, ir }) {
+  const { lista, lidos, marcar, pronto } = avisos;
+  const [inicial, setInicial] = useState(null); // chaves que já existiam ao abrir
+  useEffect(() => {
+    if (pronto && inicial === null) setInicial(new Set(lista.filter(a => a.tipo === "novidade" || a.tipo === "retirada" || a.nivel === "urgente" || a.nivel === "aviso").map(a => a.chave)));
+  }, [pronto, lista, inicial]);
+  const fila = inicial ? lista.filter(a => inicial.has(a.chave) && !lidos.has(a.chave)) : [];
+  const a = fila[0];
+  if (!a) return null;
+  const T = TIPOS[a.tipo] || TIPOS.novidade; const Icone = a.tipo === "novidade" ? Megaphone : T.I;
+  const itens = (a.itens || []).slice(0, 3), resto = (a.itens || []).length - itens.length;
+  return (
+    <div className="avp" role="dialog" aria-modal="true" aria-label="Aviso do sistema">
+      <style>{pop}</style>
+      <div className="box">
+        <div className="top"><span className="ic"><Icone size={24} /></span><div><small>AVISO DO SISTEMA{fila.length > 1 ? ` · ${fila.length} NÃO LIDOS` : ""}</small><h2>{a.titulo}</h2></div></div>
+        <div className="corpo">
+          {a.texto && <div>{resumo(a.texto, 160)}</div>}
+          {itens.length > 0 && <ul>{itens.map(i => <li key={i}>{resumo(i)}</li>)}</ul>}
+          {resto > 0 && <div className="mais">+ {resto} {resto === 1 ? "outra novidade" : "outras novidades"} na central de avisos (sino).</div>}
+        </div>
+        <div className="rod">
+          <span className="data">{fmtData(a.quando)}</span>
+          <div className="row" style={{ gap: 8 }}>
+            {fila.length > 1 && <button className="btn sm" onClick={() => marcar(fila.map(x => x.chave))}>Marcar todos como lidos</button>}
+            {a.ir && <button className="btn" onClick={() => { marcar([a.chave]); ir(a.ir.aba, a.ir.secao); }}>Abrir</button>}
+            <button className="btn primary" autoFocus onClick={() => marcar([a.chave])}><Check size={15} /> Lida</button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

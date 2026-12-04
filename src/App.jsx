@@ -13,47 +13,15 @@ import Solicitacoes from "./Solicitacoes.jsx";
 import FichasTecnicas from "./FichasTecnicas.jsx";
 import Rh from "./Rh.jsx";
 import Financeiro from "./Financeiro.jsx";
-import Avisos, { Sino, useAvisos } from "./Avisos.jsx";
+import Avisos, { Sino, useAvisos, AvisoPopup } from "./Avisos.jsx";
 import { SECOES } from "./secoes.js";
 import { MODULOS, TODOS, definirVerValores, moduloLiberado } from "./permissoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.38.1";
+const VERSION = "0.39.0";
 const NOVIDADES = [
-  "Produtos: marque um ou vários e clique em Excluir (ou use a lixeira de cada um). Produto já usado em pedido ou estoque não é excluído.",
-  "Produtos: no lugar de cadeira agora você cria o PRODUTO (nome, tecido e quantas cadeiras vão na caixa) e monta a composição dentro dele. O pedido escolhe o produto e o tecido vem junto.",
-  "Fichas técnicas: nova cadeira escolhendo o tipo e o número do tecido; o nome sai composto (ex.: Luna — Tecido 123).",
-  "Fichas técnicas: lápis ao lado de cada cadeira para editar o nome.",
-  "Fichas técnicas: botão para cadastrar cadeira nova direto na tela (além do cadastro dentro do pedido).",
-  "Pedidos: por enquanto a terceirizada lança e controla os próprios pedidos (e cadastra cadeira e tecido novos); a Cel continua vendo todos.",
-  "Administração: cada empresa terceirizada tem seus módulos liberados (ex.: pé de cadeira sem RH/Financeiro) e cada usuário tem suas permissões, inclusive ver ou não valores.",
-  "Avisos: cheque emitido que desconta hoje/amanhã, cheque vencido e cheque recebido para depositar.",
-  "RH: ao mudar os horários e clicar em Preencher de novo, os dias preenchidos automaticamente são refeitos (e há opção de substituir horários já lançados).",
-  "RH → Financeiro: na Folha do mês, o botão \"Transmitir ao Financeiro\" cria uma conta a pagar com o líquido de cada funcionário (mês ou quinzena), sem duplicar se enviar de novo.",
-  "RH: por funcionário, escolha se horas extras e atrasos são em dinheiro (na folha) ou no banco de horas. A folha agora também desconta atrasos.",
-  "RH: funcionário pode receber a cada 15 dias; a Folha do mês ganhou a visão por quinzena (faltas, extras e vales). A folha de pagamento saiu do Financeiro.",
-  "Financeiro: Indicadores no topo, Duplicatas por cliente/fornecedor, Cheques (carteira, compensação e ligação com contas), Fluxo por período (Ano › Mês › Dia) com barras e Pagar x Receber.",
-  "Financeiro: dá para criar categoria (e grupo) na hora de lançar ou editar uma conta, sem sair da tela.",
-  "Novo sino de Avisos no topo: novidades, andamento das solicitações de retirada e alertas de contas vencendo ou atrasadas.",
-  "Financeiro: transferência entre contas e lançamento avulso (entrada/saída sem conta a pagar).",
-  "Financeiro: Folha de pagamento (pagar vários de uma vez), fluxo de caixa projetado, conciliação com o extrato do banco (OFX/CSV) e exportação para Excel, CSV e PDF.",
-  "Financeiro: gráficos no resultado por grupo (rosca e últimos 6 meses).",
-  "Financeiro: botão do olhinho para ocultar/mostrar os valores (fica salvo neste aparelho).",
-  "Financeiro: grupos e categorias nas contas, tela \"Resultado por grupo\" (pago e em aberto por mês) e filtro por categoria.",
-  "Financeiro: repetições automáticas — a cada 15 dias corridos, no 5º dia útil (sem domingos e feriados) ou todo mês no mesmo dia.",
-  "Nova tela de entrada: vidro sobre fundo azul, com estrelas e formas que se movem (respeita \"reduzir movimento\" do aparelho).",
-  "Novo módulo Financeiro: contas a pagar e a receber com baixa que atualiza o saldo na hora, e saldo total e por conta (banco, caixa, poupança).",
-  "Baú/sider: o último andar pode usar caixas deitadas para aproveitar a altura que sobra.",
-  "Montagem manual: sempre dá para colocar a caixa deitada (botão \"Girar ou deitar\").",
-  "Carregamento (edição): Ctrl+clique marca caixa por caixa; Ctrl+C copia, Ctrl+V cola, Ctrl+A seleciona tudo, Delete apaga, Ctrl+Z desfaz.",
-  "Carregamento com mais de um tipo de caixa: cada tipo ocupa um bloco do fundo à porta (sequência de descarga), com camadas em pé/deitadas e opções de ordem.",
-  "Carregamento: agora mostra várias opções de montagem (camadas em pé e deitadas) para você escolher. No baú, 240 de 240 caixas.",
-  "Carregamento: arraste a caixa para posicioná-la (sem confirmar), selecione várias caixas, copie e cole fileiras, e carroceria com sobra para fora a partir da 2ª camada",
-  "Novo módulo Carregamento: cadastre caminhões e tipos de caixa e veja a melhor forma de carregar, com vista de cima por camada, 3D e ordem de carga",
-  "Convite por link: o administrador cadastra nome, empresa e e-mail, gera o link e a pessoa define a própria senha. O cadastro aberto foi fechado",
-  "Entrar com e-mail: cadastre o seu em Minha conta e use usuário ou e-mail no login",
-  "Trocar senha em Minha conta (pede a senha atual e exige senha forte)",
-  "Segurança reforçada: acesso anônimo ao banco removido, cabeçalhos de proteção (CSP, HSTS), senha mais forte no cadastro e limite de tamanho no XML da nota"
+  "Financeiro: cadastro de fornecedores e clientes, escolhidos ao lançar a conta.",
+  "Financeiro: relatório Gastos por fornecedor (quanto você pagou a cada um).",
 ];
 const PAPEIS = { pendente: "Aguardando liberação", admin: "Administrador", cel: "Cel Móveis", fornecedor: "Terceirizada", almoxarife: "Almoxarife (Cel)" };
 
@@ -282,6 +250,7 @@ function Shell({ perfil, onPerfil, abrirLegal }) {
         {aba === "privacidade" && admin && <PedidosPrivacidade />}
         {aba === "conta" && <MinhaConta perfil={perfil} abrir={abrirLegal} />}
         {aba === "avisos" && <Avisos avisos={avisos} ir={irAviso} />}
+        <AvisoPopup avisos={avisos} ir={irAviso} />
       </main>)}
       <RodapeLegal abrir={abrirLegal} />
       {novidades && (
