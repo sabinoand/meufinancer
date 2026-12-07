@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { Plus, Pencil, Trash2, Printer, ArrowLeft, Copy, Check, AlertTriangle } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
+import { verValores, moeda } from "./permissoes.js";
 
 const num = (v) => parseFloat(String(v).replace(",", "."));
 const qtd = (n) => Number(n || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
@@ -45,6 +46,7 @@ export default function FichasTecnicas({ perfil, secao }) {
   const [pedItens, setPedItens] = useState([]);
   const [cores, setCores] = useState([]);
   const [copia, setCopia] = useState(null);
+  const [valores, setValores] = useState([]); // valor da caixa por produto (da empresa)
   const [pecaTec, setPecaTec] = useState([]); // metragem diferente por tecido
   const [almoxItens, setAlmoxItens] = useState([]);
   const [empresa, setEmpresa] = useState(null);
@@ -70,13 +72,14 @@ export default function FichasTecnicas({ perfil, secao }) {
       supabase.from("cores").select("*"),
       supabase.from("almox_itens").select("*").order("nome"),
       supabase.from("empresas").select("id,nome"),
-      supabase.from("ficha_peca_tecidos").select("*")
+      supabase.from("ficha_peca_tecidos").select("*"),
+      supabase.from("produto_valores").select("*")
     ]);
     const er = rs.find(r => r.error);
     if (er) return setErro(er.error.message);
     setCadeiras(rs[0].data); setFichas(rs[1].data); setPecas(rs[2].data); setMaterias(rs[3].data); setGrupos(rs[4].data);
     setSaldos(rs[5].data); setPedidos(rs[6].data); setPedItens(rs[7].data); setCores(rs[8].data); setAlmoxItens(rs[9].data);
-    setEmpresa(rs[10].data.find(e => e.id === perfil.empresa_id) || null); setPecaTec(rs[11].data || []);
+    setEmpresa(rs[10].data.find(e => e.id === perfil.empresa_id) || null); setPecaTec(rs[11].data || []); setValores(rs[12].data || []);
   }, [perfil.empresa_id]);
   useEffect(() => { carregar(); }, [carregar]);
 
@@ -106,8 +109,14 @@ export default function FichasTecnicas({ perfil, secao }) {
     if (!q) return setErro("Escolha o tipo da caixa.");
     const nome = nomeProduto(base, prod.tipo);
     const dados = { nome, nome_base: base, qtd_cadeiras: q, tipo_caixa: prod.tipo };
-    const { error } = prod.id ? await supabase.from("cadeiras").update(dados).eq("id", prod.id) : await supabase.from("cadeiras").insert(dados);
+    const vtxt = String(prod.valor ?? "").trim(), val = vtxt === "" ? null : num(vtxt);
+    if (verValores() && vtxt !== "" && (isNaN(val) || val < 0)) return setErro("Valor da caixa inválido.");
+    const { data: salvo, error } = prod.id ? await supabase.from("cadeiras").update(dados).eq("id", prod.id).select("id").single() : await supabase.from("cadeiras").insert(dados).select("id").single();
     if (error) return setErro(/duplicate|unique/i.test(error.message) ? "Já existe um produto com esse nome." : error.message);
+    if (verValores() && perfil.papel === "fornecedor" && salvo?.id) {
+      const r = await supabase.rpc("definir_valor_caixa", { p_cadeira: salvo.id, p_valor: val });
+      if (r.error) return setErro(r.error.message);
+    }
     if (prod.id) await supabase.from("fichas").update({ por_caixa: q }).eq("cadeira_id", prod.id).eq("empresa_id", perfil.empresa_id);
     setProd(null); setErro(""); setOk(`Produto “${nome}” salvo.`); carregar();
   }
@@ -371,7 +380,7 @@ export default function FichasTecnicas({ perfil, secao }) {
       <style>{css}</style>
       <h2 style={{ margin: 0 }}>Produtos</h2>
       <div className="muted">Cada produto é uma caixa: nome e tipo (2 cadeiras, 2 + pé ou 4). O tecido é escolhido no pedido e no estoque. Dentro dele você monta a composição e calcula o material dos pedidos.</div>
-      {!prod && <div style={{ margin: "10px 0" }}><button className="btn primary" onClick={() => setProd({ base: "", tipo: "2" })}><Plus size={14} /> Novo produto</button></div>}
+      {!prod && <div style={{ margin: "10px 0" }}><button className="btn primary" onClick={() => setProd({ base: "", tipo: "2", valor: "" })}><Plus size={14} /> Novo produto</button></div>}
       {prod && <form className="card" style={{ background: "#f7f9ff", margin: "10px 0", display: "grid", gap: 10 }} onSubmit={salvarProduto}>
         <h3 style={{ margin: 0 }}>{prod.id ? "Editar produto" : "Novo produto"}</h3>
         <div><div className="muted" style={{ marginBottom: 4 }}>Tipo da caixa</div>
@@ -380,6 +389,7 @@ export default function FichasTecnicas({ perfil, secao }) {
           </div></div>
         <label>Nome da cadeira<input autoFocus value={prod.base} onChange={e => setProd({ ...prod, base: e.target.value })} placeholder="Ex.: Luna" /></label>
         {prod.base.trim() && <div className="muted">Vai se chamar: <b>{nomeProduto(prod.base.trim(), prod.tipo)}</b> · {CAIXAS[prod.tipo].qtd} cadeiras por caixa</div>}
+        {verValores() && perfil.papel === "fornecedor" && <label>Valor de cada caixa pronta (R$)<input type="number" step="0.01" min="0" inputMode="decimal" value={prod.valor ?? ""} onChange={e => setProd({ ...prod, valor: e.target.value })} placeholder="Ex.: 85,00 — aparece no estoque e na nota de entrega" /></label>}
         <div className="muted">O tecido você escolhe no pedido e no estoque. Depois de salvar, clique no produto para montar a composição (tecido, estrutura, espuma, cola...) por caixa.</div>
         <div className="row"><button className="btn primary">Salvar produto</button><button type="button" className="btn" onClick={() => { setProd(null); setErro(""); }}>Cancelar</button></div>
       </form>}
@@ -397,10 +407,10 @@ export default function FichasTecnicas({ perfil, secao }) {
           return (
             <div key={c.id} className="cadrow" onClick={() => { setSel(c.id); setErro(""); }}>
               <input type="checkbox" aria-label={`Selecionar ${c.nome}`} style={{ width: 18, height: 18, flex: "none" }} checked={excl.has(c.id)} onClick={e => e.stopPropagation()} onChange={e => setExcl(m => { const x = new Set(m); e.target.checked ? x.add(c.id) : x.delete(c.id); return x; })} />
-              <div style={{ flex: 1 }}><b>{c.nome}</b><div className="muted">{c.qtd_cadeiras ? `${CAIXAS[c.tipo_caixa]?.rot || c.qtd_cadeiras + " cadeiras"} por caixa` : "quantidade de cadeiras não informada"} · {n ? `${n} ${n === 1 ? "peça" : "peças"} na composição` : "sem composição ainda"}</div></div>
+              <div style={{ flex: 1 }}><b>{c.nome}</b><div className="muted">{c.qtd_cadeiras ? `${CAIXAS[c.tipo_caixa]?.rot || c.qtd_cadeiras + " cadeiras"} por caixa` : "quantidade de cadeiras não informada"} · {n ? `${n} ${n === 1 ? "peça" : "peças"} na composição` : "sem composição ainda"}{verValores() && perfil.papel === "fornecedor" && (() => { const v = valores.find(x => x.cadeira_id === c.id && x.empresa_id === perfil.empresa_id); return v ? ` · ${moeda(v.valor)} por caixa` : " · sem valor da caixa"; })()}</div></div>
               <div className="row" style={{ gap: 6 }}>
                 <button className="btn sm" title="Excluir produto" aria-label={`Excluir ${c.nome}`} onClick={e => { e.stopPropagation(); excluirProdutos([c.id]); }}><Trash2 size={14} /></button>
-                <button className="btn sm" title="Editar produto" aria-label={`Editar ${c.nome}`} onClick={e => { e.stopPropagation(); setProd({ id: c.id, base: c.nome_base || c.nome, tipo: c.tipo_caixa || (c.qtd_cadeiras === 4 ? "4" : "2") }); window.scrollTo?.({ top: 0, behavior: "smooth" }); }}><Pencil size={14} /></button>
+                <button className="btn sm" title="Editar produto" aria-label={`Editar ${c.nome}`} onClick={e => { e.stopPropagation(); setProd({ id: c.id, base: c.nome_base || c.nome, tipo: c.tipo_caixa || (c.qtd_cadeiras === 4 ? "4" : "2"), valor: valores.find(v => v.cadeira_id === c.id && v.empresa_id === perfil.empresa_id)?.valor ?? "" }); window.scrollTo?.({ top: 0, behavior: "smooth" }); }}><Pencil size={14} /></button>
                 <span className={"pill " + (n ? "ok" : "cinza")}>{n ? "Composição pronta" : "Montar composição"}</span>
               </div>
             </div>

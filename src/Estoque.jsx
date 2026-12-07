@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import QRCode from "qrcode";
 import { Printer, Star, Search, LayoutGrid, AlignJustify, List, Table2, X, ArrowDownToLine, ArrowUpFromLine } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
+import { verValores, moeda } from "./permissoes.js";
 
 const corTxt = (c) => c ? `Tecido ${c.numero}${c.nome ? " – " + c.nome : ""}` : "—";
 const fmtData = (s) => s ? s.split("-").reverse().join("/") : "";
@@ -17,7 +18,7 @@ const css = `
 .subtabs{display:flex;gap:6px;margin-bottom:14px;border-bottom:1px solid #eceef3}
 .subtabs button{border:0;background:none;padding:9px 14px;cursor:pointer;font-size:14px;color:#6b7385;border-bottom:2px solid transparent}
 .subtabs button.on{color:#1d4ed8;border-color:#1d4ed8;font-weight:600}
-.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}
 .kpi{border-radius:12px;padding:12px 14px;background:#f1f4fb}.kpi small{display:block;color:#6b7385;font-size:12px}.kpi b{font-size:22px}
 .kpi.bad{background:#fee2e2}.kpi.bad b{color:#991b1b}.kpi.good{background:#dcfce7}.kpi.good b{color:#166534}
 .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
@@ -40,7 +41,7 @@ const css = `
 @media(max-width:720px){.kpis{grid-template-columns:repeat(2,1fr)}}
 `;
 
-function Rotulo({ e }) {
+export function Rotulo({ e }) {
   const [src, setSrc] = useState("");
   useEffect(() => { QRCode.toDataURL(`${window.location.origin}/?q=${e.token}`, { margin: 1, width: 300 }).then(setSrc); }, [e.token]);
   return (
@@ -65,6 +66,7 @@ export default function Estoque({ perfil, secao }) {
   const [pedidos, setPedidos] = useState([]);
   const [itens, setItens] = useState([]);
   const [avals, setAvals] = useState([]);
+  const [valores, setValores] = useState([]);
   const [busca, setBusca] = useState("");
   const [fCad, setFCad] = useState("");
   const [fCor, setFCor] = useState("");
@@ -89,12 +91,13 @@ export default function Estoque({ perfil, secao }) {
       supabase.from("empresas").select("id,nome"),
       supabase.from("pedidos").select("*"),
       supabase.from("pedido_itens").select("*"),
-      supabase.from("avaliacoes").select("nota")
+      supabase.from("avaliacoes").select("nota"),
+      supabase.from("produto_valores").select("*")
     ]);
     const er = rs.find(r => r.error);
     if (er) return setErro(er.error.message);
     setSaldos(rs[0].data); setMovs(rs[1].data); setCadeiras(rs[2].data); setCores(rs[3].data);
-    setEmpresas(rs[4].data); setPedidos(rs[5].data); setItens(rs[6].data); setAvals(rs[7].data);
+    setEmpresas(rs[4].data); setPedidos(rs[5].data); setItens(rs[6].data); setAvals(rs[7].data); setValores(rs[8].data || []);
   }, []);
   useEffect(() => { carregar(); }, [carregar]);
 
@@ -146,6 +149,9 @@ export default function Estoque({ perfil, secao }) {
   const kPedidas = base.reduce((a, l) => a + l.faltaEnviar, 0);
   const kFalta = base.reduce((a, l) => a + Math.max(0, -l.dif), 0);
   const kSobra = base.reduce((a, l) => a + Math.max(0, l.dif), 0);
+  const vcx = (e, c) => Number(valores.find(v => v.empresa_id === e && v.cadeira_id === c)?.valor ?? NaN);
+  const kValor = base.reduce((a, l) => a + (isNaN(vcx(l.empresa_id, l.cadeira_id)) ? 0 : Math.max(0, l.estoque) * vcx(l.empresa_id, l.cadeira_id)), 0);
+  const semValor = base.some(l => l.estoque > 0 && isNaN(vcx(l.empresa_id, l.cadeira_id)));
   const selLinha = sel && linhas.find(l => l.key === sel);
   const grupos = useMemo(() => {
     const m = new Map();
@@ -227,6 +233,7 @@ export default function Estoque({ perfil, secao }) {
           <div className="kpis">
             <div className="kpi"><small>{grupo ? "Tecidos" : "Cadeiras"}</small><b>{grupo ? base.length : grupos.length}</b></div>
             <div className="kpi"><small>Caixas em estoque</small><b>{kEstoque}</b></div>
+            {verValores() && <div className="kpi"><small>Valor em estoque{semValor ? " (sem os produtos sem valor)" : ""}</small><b>{moeda(kValor)}</b></div>}
             <div className="kpi"><small>Caixas ainda a entregar (pedidos)</small><b>{kPedidas}</b></div>
             <div className={"kpi " + (kFalta > 0 ? "bad" : "good")}><small>{kFalta > 0 ? "Faltando para concluir" : "Estoque cobre os pedidos"}</small><b>{kFalta > 0 ? kFalta : `+${kSobra}`}</b></div>
           </div>
@@ -270,6 +277,7 @@ export default function Estoque({ perfil, secao }) {
                 <div key={l.key} className="icard" onClick={l.abrir}>
                   <strong>{l.titulo}</strong>{l.sub && <div className="muted">{l.sub}</div>}
                   <div style={{ fontSize: 26, fontWeight: 700, margin: "6px 0" }}>{l.estoque} <span className="muted" style={{ fontSize: 13, fontWeight: 400 }}>cx</span></div>
+                  {verValores() && !isNaN(vcx(l.empresa_id, l.cadeira_id)) && <div className="muted" style={{ marginBottom: 4 }}>{moeda(l.estoque * vcx(l.empresa_id, l.cadeira_id))}</div>}
                   <Pill l={l} />
                 </div>
               ))}
@@ -302,12 +310,14 @@ export default function Estoque({ perfil, secao }) {
           {visao === "detalhada" && (
             <div style={{ overflowX: "auto" }}>
               <table>
-                <thead><tr><th>{grupo ? "Tecido" : "Cadeira"}</th><th style={{ textAlign: "right" }}>Em estoque</th><th style={{ textAlign: "right" }}>Pedidas (a entregar)</th><th style={{ textAlign: "right" }}>Diferença</th><th>Situação</th></tr></thead>
+                <thead><tr><th>{grupo ? "Tecido" : "Cadeira"}</th><th style={{ textAlign: "right" }}>Em estoque</th>{verValores() && <th style={{ textAlign: "right" }}>Valor da caixa</th>}{verValores() && <th style={{ textAlign: "right" }}>Valor em estoque</th>}<th style={{ textAlign: "right" }}>Pedidas (a entregar)</th><th style={{ textAlign: "right" }}>Diferença</th><th>Situação</th></tr></thead>
                 <tbody>
                   {cards.map(l => (
                     <tr key={l.key} className="rowclick" onClick={l.abrir}>
                       <td><strong>{l.titulo}</strong>{l.sub && <div className="muted">{l.sub}</div>}</td>
                       <td style={{ textAlign: "right" }}><strong>{l.estoque}</strong></td>
+                      {verValores() && <td style={{ textAlign: "right" }}>{isNaN(vcx(l.empresa_id, l.cadeira_id)) ? <span className="muted">sem valor</span> : moeda(vcx(l.empresa_id, l.cadeira_id))}</td>}
+                      {verValores() && <td style={{ textAlign: "right" }}>{isNaN(vcx(l.empresa_id, l.cadeira_id)) ? "—" : moeda(Math.max(0, l.estoque) * vcx(l.empresa_id, l.cadeira_id))}</td>}
                       <td style={{ textAlign: "right" }}>{l.faltaEnviar}</td>
                       <td style={{ textAlign: "right" }}>{l.dif > 0 ? "+" : ""}{l.dif}</td>
                       <td><Pill l={l} /></td>

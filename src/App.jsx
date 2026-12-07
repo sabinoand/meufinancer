@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
-import { Home, Building2, Users, LogOut, Clock, Hourglass, ClipboardList, CalendarDays, Package, Layers, FileText, Warehouse, PackagePlus, Bell, Ruler, Truck, UserCheck, Search, ChevronRight, ShieldCheck, Wallet } from "lucide-react";
+import { Home, Building2, Users, LogOut, Clock, Hourglass, ClipboardList, CalendarDays, Package, Layers, FileText, Warehouse, PackagePlus, Bell, Ruler, Truck, UserCheck, Search, ChevronRight, ShieldCheck, Wallet, FileSignature } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
 import Auth from "./Auth.jsx";
 import { ConviteSenha, LinkGerado, chamarConvite } from "./Convite.jsx";
@@ -13,14 +13,15 @@ import Solicitacoes from "./Solicitacoes.jsx";
 import FichasTecnicas from "./FichasTecnicas.jsx";
 import Rh from "./Rh.jsx";
 import Financeiro from "./Financeiro.jsx";
+import Entregas from "./Entregas.jsx";
 import Avisos, { Sino, useAvisos, AvisoPopup } from "./Avisos.jsx";
 import { SECOES } from "./secoes.js";
 import { MODULOS, TODOS, definirVerValores, moduloLiberado } from "./permissoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.41.0";
+const VERSION = "0.43.0";
 const NOVIDADES = [
-  "Produtos: copiar a composição de um produto para outro (ou para vários).",
+  "Valor da caixa: cadastre no produto; aparece no estoque e no comprovante de entrega.",
 ];
 const PAPEIS = { pendente: "Aguardando liberação", admin: "Administrador", cel: "Cel Móveis", fornecedor: "Terceirizada", almoxarife: "Almoxarife (Cel)" };
 
@@ -181,6 +182,7 @@ function Shell({ perfil, onPerfil, abrirLegal }) {
   if (!almox) { pode("pedidos") && add("pedidos", "Pedidos", "Pedidos de cadeiras e prazos de entrega", ClipboardList, "ped"); pode("calendario") && add("calendario", "Calendário", "Entregas organizadas por data", CalendarDays, "ped"); }
   if (perfil.papel === "fornecedor" || admin) { pode("estoque") && add("estoque", "Estoque", "Produtos prontos e movimentações", Package, "mat"); pode("materia") && add("materia", "Matéria-prima", "Tecidos, espumas e insumos", Layers, "mat"); }
   if (perfil.papel === "fornecedor") { pode("requisicoes") && add("requisicoes", "Requisições", "Pedidos de material", FileText, "mat"); pode("fichas") && add("fichas", "Produtos", "Composição de cada caixa e cálculo do pedido", Ruler, "mat"); pode("carregamento") && add("carregamento", "Carregamento", "Como encaixar as caixas no caminhão", Truck, "ped"); }
+  if (perfil.papel === "fornecedor" || admin) pode("entregas") && add("entregas", "Entregas", "Comprovante de entrega em 2 vias para assinar", FileSignature, "ped");
   if (almox || admin) add("almoxarifado", "Almoxarifado", "Itens, entradas, saídas e notas fiscais", Warehouse, "mat");
   if (perfil.papel === "fornecedor" || almox || admin) pode("solicitacoes") && add("solicitacoes", "Solicitações", "Coletas e entregas de material", PackagePlus, "mat", novas);
   if (perfil.papel === "fornecedor") pode("rh") && add("rh", "RH", "Equipe, ponto, EPI, vales e 13º", UserCheck, "pes");
@@ -218,6 +220,7 @@ function Shell({ perfil, onPerfil, abrirLegal }) {
         {aba === "pedidos" && !almox && <Pedidos perfil={perfil} />}
         {aba === "calendario" && !almox && <Calendario perfil={perfil} />}
         {aba === "estoque" && <Estoque perfil={perfil} secao={secAtual} />}
+        {aba === "entregas" && (perfil.papel === "fornecedor" || admin) && <Entregas perfil={perfil} secao={secAtual} />}
         {aba === "materia" && <MateriaPrima perfil={perfil} secao={secAtual} />}
         {aba === "requisicoes" && perfil.papel === "fornecedor" && <Requisicoes perfil={perfil} />}
         {aba === "fichas" && perfil.papel === "fornecedor" && <FichasTecnicas perfil={perfil} secao={secAtual} />}
@@ -236,6 +239,7 @@ function Shell({ perfil, onPerfil, abrirLegal }) {
         {aba === "pedidos" && !almox && <Pedidos perfil={perfil} />}
         {aba === "calendario" && !almox && <Calendario perfil={perfil} />}
         {aba === "estoque" && <Estoque perfil={perfil} secao={secAtual} />}
+        {aba === "entregas" && (perfil.papel === "fornecedor" || admin) && <Entregas perfil={perfil} secao={secAtual} />}
         {aba === "materia" && <MateriaPrima perfil={perfil} secao={secAtual} />}
         {aba === "requisicoes" && perfil.papel === "fornecedor" && <Requisicoes perfil={perfil} />}
         {aba === "fichas" && perfil.papel === "fornecedor" && <FichasTecnicas perfil={perfil} secao={secAtual} />}
