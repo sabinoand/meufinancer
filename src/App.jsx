@@ -19,9 +19,9 @@ import { SECOES } from "./secoes.js";
 import { MODULOS, TODOS, definirVerValores, moduloLiberado } from "./permissoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.44.0";
+const VERSION = "0.45.0";
 const NOVIDADES = [
-  "Custo de cada caixa calculado pela composição (material × valor), com o quanto sobra do valor da caixa.",
+  "Entregas antigas: lance entregas que já foram feitas, na data certa, sem mexer no estoque.",
 ];
 const PAPEIS = { pendente: "Aguardando liberação", admin: "Administrador", cel: "Cel Móveis", fornecedor: "Terceirizada", almoxarife: "Almoxarife (Cel)" };
 

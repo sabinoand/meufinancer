@@ -130,7 +130,7 @@ export default function Entregas({ perfil, secao }) {
   const [busca, setBusca] = useState("");
   const [modal, setModal] = useState(null); // "nova" | "assinar" | "etq" | "ok"
   const [sel, setSel] = useState(null);
-  const vazia = { data: hoje(), destinatario: "Cel Móveis", pedido_ref: "", motorista: "", veiculo: "", recebedor: "", observacao: "", etiquetas: true, linhas: [{ cadeira_id: "", cor_id: "", caixas: "", valor: "" }] };
+  const vazia = { data: hoje(), destinatario: "Cel Móveis", pedido_ref: "", motorista: "", veiculo: "", recebedor: "", observacao: "", etiquetas: true, antiga: false, assinada: true, linhas: [{ cadeira_id: "", cor_id: "", caixas: "", valor: "" }] };
   const [f, setF] = useState(vazia);
   const [ass, setAss] = useState({ data: hoje(), nome: "" });
   const [etq, setEtq] = useState([]);
@@ -176,8 +176,9 @@ export default function Entregas({ perfil, secao }) {
   }
   const setLinha = (i, k, v) => setF(o => ({ ...o, linhas: o.linhas.map((l, j) => j === i ? { ...l, [k]: v, ...(k === "cadeira_id" ? { cor_id: "", valor: valorPadrao(v) } : {}) } : l) }));
   const valorPadrao = (cad) => { const v = valores.find(x => x.cadeira_id === cad && x.empresa_id === perfil.empresa_id)?.valor; return v == null ? "" : String(v); };
-  const prodsComEstoque = cadeiras.filter(c => emEstoque.some(s => s.cadeira_id === c.id));
-  const coresDe = (cad) => emEstoque.filter(s => s.cadeira_id === cad).map(s => ({ cor: cores.find(c => c.id === s.cor_id), saldo: s.saldo })).filter(x => x.cor);
+  const prodsComEstoque = f.antiga ? cadeiras.filter(c => c.ativo) : cadeiras.filter(c => emEstoque.some(s => s.cadeira_id === c.id));
+  const coresDe = (cad) => f.antiga ? [...cores].filter(c => c.ativo !== false).sort((a, b) => String(a.numero).localeCompare(String(b.numero), "pt", { numeric: true })).map(c => ({ cor: c, saldo: null }))
+    : emEstoque.filter(s => s.cadeira_id === cad).map(s => ({ cor: cores.find(c => c.id === s.cor_id), saldo: s.saldo })).filter(x => x.cor);
 
   async function criar() {
     const linhas = f.linhas.filter(l => l.cadeira_id || l.cor_id || l.caixas);
@@ -188,12 +189,12 @@ export default function Entregas({ perfil, secao }) {
       if (!l.cadeira_id || !l.cor_id || !n || n < 1) return setErro("Em cada item escolha o produto, o tecido e a quantidade de caixas.");
       if (verValores() && String(l.valor).trim() !== "" && !(Number(String(l.valor).replace(",", ".")) >= 0)) return setErro("Valor da caixa inválido.");
       const k = l.cadeira_id + "|" + l.cor_id; soma[k] = (soma[k] || 0) + n;
-      if (soma[k] > saldo(l.cadeira_id, l.cor_id)) return setErro(`Estoque insuficiente de ${cadeiras.find(c => c.id === l.cadeira_id)?.nome} (${corTxt(cores.find(c => c.id === l.cor_id))}): tem ${saldo(l.cadeira_id, l.cor_id)} caixas.`);
+      if (!f.antiga && soma[k] > saldo(l.cadeira_id, l.cor_id)) return setErro(`Estoque insuficiente de ${cadeiras.find(c => c.id === l.cadeira_id)?.nome} (${corTxt(cores.find(c => c.id === l.cor_id))}): tem ${saldo(l.cadeira_id, l.cor_id)} caixas.`);
     }
     setBusy(true);
     const { data, error } = await supabase.rpc("criar_entrega", {
-      p: { data: f.data, destinatario: f.destinatario, pedido_ref: f.pedido_ref, motorista: f.motorista, veiculo: f.veiculo, recebedor: f.recebedor, observacao: f.observacao },
-      p_itens: linhas.map(l => ({ cadeira_id: l.cadeira_id, cor_id: l.cor_id, caixas: parseInt(l.caixas, 10), etiquetas: f.etiquetas, ...(verValores() && String(l.valor).trim() !== "" ? { valor: String(l.valor).replace(",", ".") } : {}) }))
+      p: { sem_estoque: f.antiga, assinada: f.antiga && f.assinada, data: f.data, destinatario: f.destinatario, pedido_ref: f.pedido_ref, motorista: f.motorista, veiculo: f.veiculo, recebedor: f.recebedor, observacao: f.observacao },
+      p_itens: linhas.map(l => ({ cadeira_id: l.cadeira_id, cor_id: l.cor_id, caixas: parseInt(l.caixas, 10), etiquetas: f.antiga ? false : f.etiquetas, ...(verValores() && String(l.valor).trim() !== "" ? { valor: String(l.valor).replace(",", ".") } : {}) }))
     });
     setBusy(false);
     if (error) return setErro(error.message);
@@ -225,7 +226,7 @@ export default function Entregas({ perfil, secao }) {
     if (error) setMsg(error.message); else { setMsg(""); carregar(); }
   }
   async function cancelar(e) {
-    if (!confirm(`Cancelar a entrega nº ${num4(e.numero)}? As caixas voltam para o estoque e as etiquetas dela serão apagadas.`)) return;
+    if (!confirm(`Cancelar a entrega nº ${num4(e.numero)}? ${e.sem_estoque ? "O estoque não será alterado." : "As caixas voltam para o estoque e as etiquetas dela serão apagadas."}`)) return;
     const { error } = await supabase.rpc("cancelar_entrega", { p_id: e.id });
     if (error) setMsg(error.message); else { setMsg(""); carregar(); }
   }
@@ -308,7 +309,7 @@ export default function Entregas({ perfil, secao }) {
           return (
             <div className="en-item" key={e.id} style={e.status === "cancelada" ? { opacity: .6 } : null}>
               <div className="topo">
-                <div><strong>Nº {num4(e.numero)}</strong> <span className="muted">· {fmtData(e.data)} · {e.destinatario}{admin ? ` · ${empNome(e.empresa_id)}` : ""}</span></div>
+                <div><strong>Nº {num4(e.numero)}</strong> <span className="muted">· {fmtData(e.data)} · {e.destinatario}{e.sem_estoque ? " · antiga, sem baixa no estoque" : ""}{admin ? ` · ${empNome(e.empresa_id)}` : ""}</span></div>
                 <span className={"en-st " + e.status}>{ST[e.status]}{e.status === "assinada" && e.assinada_em ? ` em ${fmtData(e.assinada_em)}` : ""}</span>
               </div>
               <div style={{ fontSize: 14 }}>{its.map(i => `${i.caixas} cx ${i.produto} (${(i.tecido || "").replace("Tecido ", "Tec. ")})`).join(" · ")}</div>
@@ -328,7 +329,7 @@ export default function Entregas({ perfil, secao }) {
       </div>
 
       {modal === "nova" && (
-        <Modal titulo="Nova entrega" onClose={() => setModal(null)} onSubmit={criar} erro={erro} busy={busy} salvar="Criar entrega e dar saída">
+        <Modal titulo="Nova entrega" onClose={() => setModal(null)} onSubmit={criar} erro={erro} busy={busy} salvar={f.antiga ? "Lançar entrega antiga" : "Criar entrega e dar saída"}>
           <div className="en-g">
             <label>Data<input type="date" value={f.data} onChange={e => setF({ ...f, data: e.target.value })} /></label>
             <label>Destinatário<input value={f.destinatario} onChange={e => setF({ ...f, destinatario: e.target.value })} /></label>
@@ -337,8 +338,8 @@ export default function Entregas({ perfil, secao }) {
             <label>Veículo / placa<input value={f.veiculo} onChange={e => setF({ ...f, veiculo: e.target.value })} placeholder="ex.: Baú ABC-1234" /></label>
             <label>Quem vai receber<input value={f.recebedor} onChange={e => setF({ ...f, recebedor: e.target.value })} placeholder="opcional" /></label>
           </div>
-          <div className="muted" style={{ marginTop: 4 }}>Itens (só aparecem produtos com caixas prontas no estoque)</div>
-          {!prodsComEstoque.length && <div className="err">Não há caixas prontas no estoque. Lance a entrada em Estoque primeiro.</div>}
+          <div className="muted" style={{ marginTop: 4 }}>{f.antiga ? "Itens (qualquer produto e tecido; o estoque não é alterado)" : "Itens (só aparecem produtos com caixas prontas no estoque)"}</div>
+          {!f.antiga && !prodsComEstoque.length && <div className="err">Não há caixas prontas no estoque. Lance a entrada em Estoque primeiro.</div>}
           {f.linhas.map((l, i) => (
             <div key={i}>
               <div className="en-linha">
@@ -346,7 +347,7 @@ export default function Entregas({ perfil, secao }) {
                   <option value="">— produto —</option>{prodsComEstoque.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
                 </select>
                 <select value={l.cor_id} onChange={e => setLinha(i, "cor_id", e.target.value)} disabled={!l.cadeira_id}>
-                  <option value="">— tecido —</option>{coresDe(l.cadeira_id).map(x => <option key={x.cor.id} value={x.cor.id}>{corTxt(x.cor)} ({x.saldo} cx)</option>)}
+                  <option value="">— tecido —</option>{coresDe(l.cadeira_id).map(x => <option key={x.cor.id} value={x.cor.id}>{corTxt(x.cor)}{x.saldo != null ? ` (${x.saldo} cx)` : ""}</option>)}
                 </select>
                 <input type="number" min="1" step="1" placeholder="Caixas" value={l.caixas} onChange={e => setLinha(i, "caixas", e.target.value)} />
                 <button type="button" className="btn sm" aria-label="Remover item" disabled={f.linhas.length === 1} onClick={() => setF({ ...f, linhas: f.linhas.filter((_, j) => j !== i) })}><Trash2 size={13} /></button>
@@ -361,13 +362,15 @@ export default function Entregas({ perfil, secao }) {
           {verValores() && (() => { const t = f.linhas.reduce((a, l) => a + (Number(l.valor) > 0 ? Number(l.valor) * (parseInt(l.caixas, 10) || 0) : 0), 0); return t > 0 ? <div><b>Total da entrega: {moeda(t)}</b></div> : null; })()}
           <div><button type="button" className="btn sm" onClick={() => setF({ ...f, linhas: [...f.linhas, { cadeira_id: "", cor_id: "", caixas: "", valor: "" }] })}><Plus size={13} /> Mais um item</button></div>
           <label>Observação<input value={f.observacao} onChange={e => setF({ ...f, observacao: e.target.value })} placeholder="opcional" /></label>
-          <label className="en-ck"><input type="checkbox" checked={f.etiquetas} onChange={e => setF({ ...f, etiquetas: e.target.checked })} />Gerar etiquetas com QR code (uma por caixa)</label>
+          <label className="en-ck"><input type="checkbox" checked={f.antiga} onChange={e => setF({ ...f, antiga: e.target.checked, linhas: f.linhas.map(l => ({ ...l, cadeira_id: "", cor_id: "", valor: "" })) })} />Entrega antiga (já foi feita) — não dá saída no estoque</label>
+          {f.antiga && <label className="en-ck"><input type="checkbox" checked={f.assinada} onChange={e => setF({ ...f, assinada: e.target.checked })} />Já foi assinada (entra como “Assinada” na data da entrega)</label>}
+          {!f.antiga && <label className="en-ck"><input type="checkbox" checked={f.etiquetas} onChange={e => setF({ ...f, etiquetas: e.target.checked })} />Gerar etiquetas com QR code (uma por caixa)</label>}
         </Modal>
       )}
 
       {modal === "ok" && sel && (
         <Modal titulo={`Entrega nº ${num4(sel.numero)} criada`} onClose={() => { setModal(null); setSel(null); }}>
-          <div>As caixas já saíram do estoque. Imprima o comprovante, deixe a pessoa assinar e depois marque como assinada.</div>
+          <div>{buscaEnt(sel.id)?.sem_estoque ? "Entrega lançada sem mexer no estoque." : "As caixas já saíram do estoque."} Imprima o comprovante, deixe a pessoa assinar e depois marque como assinada.</div>
           <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
             <button type="button" className="btn primary" onClick={() => { const e = buscaEnt(sel.id); if (e) imprimirDoc(e); }}><Printer size={14} /> Imprimir comprovante (2 vias)</button>
             {sel.etiquetas > 0 && <button type="button" className="btn" onClick={() => { const e = buscaEnt(sel.id); if (e) etiquetas(e); }}><QrCode size={14} /> Etiquetas ({sel.etiquetas})</button>}
