@@ -58,6 +58,7 @@ export default function FichasTecnicas({ perfil, secao }) {
   const [ok, setOk] = useState("");
   const [busy, setBusy] = useState(false);
   const [copiado, setCopiado] = useState("");
+  const [tecCalc, setTecCalc] = useState(""); // tecido usado no cálculo do custo ("" = média)
 
   const carregar = useCallback(async () => {
     const rs = await Promise.all([
@@ -90,6 +91,37 @@ export default function FichasTecnicas({ perfil, secao }) {
   const pecasSel = cadSel ? pecasDe(cadSel.id) : [];
   const saldoDe = (mid) => Number(saldos.find(s => s.materia_id === mid)?.saldo || 0);
   const mat = (id) => materias.find(m => m.id === id);
+  // ---------- custo de 1 caixa ----------
+  const reCor = (cor) => new RegExp(`(^|\\D)${String(cor.numero).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\D|$)`);
+  const matTecido = (cor) => cor ? materias.find(m => m.ativo && reCor(cor).test(m.nome)) : null;
+  const vuPeca = (p, m) => {
+    if (m && m.unidade !== p.unidade && !(Number(p.valor_unit) > 0)) return { vu: null, motivo: `unidade do estoque (${m.unidade}) é diferente` };
+    if (m && m.unidade === p.unidade && Number(m.valor) > 0) return { vu: Number(m.valor), de: "estoque" };
+    if (Number(p.valor_unit) > 0) return { vu: Number(p.valor_unit), de: "peça" };
+    return { vu: null, motivo: m ? "item do estoque sem valor" : "sem valor" };
+  };
+  function custoCaixa(cadId, corId) {
+    const itens = []; let total = 0, faltam = 0;
+    for (const p of pecasDe(cadId)) {
+      let custo = null, vu = null, motivo = "", q = Number(p.quantidade), medio = false;
+      if (p.tipo !== "tecido") {
+        const r = vuPeca(p, p.materia_id ? mat(p.materia_id) : null); vu = r.vu; motivo = r.motivo || "";
+        if (vu != null) custo = q * vu;
+      } else if (corId) {
+        const cor = cores.find(c => c.id === corId), ov = pecaTec.find(x => x.peca_id === p.id && x.cor_id === corId);
+        q = Number(ov ? ov.quantidade : p.quantidade);
+        const r = vuPeca(p, matTecido(cor)); vu = r.vu; motivo = r.motivo || "";
+        if (vu != null) custo = q * vu;
+      } else {
+        const cs = cores.filter(c => c.ativo).map(c => { const ov = pecaTec.find(x => x.peca_id === p.id && x.cor_id === c.id); const qq = Number(ov ? ov.quantidade : p.quantidade); const r = vuPeca(p, matTecido(c)); return r.vu != null ? qq * r.vu : null; }).filter(x => x != null);
+        if (cs.length) { custo = cs.reduce((a, b) => a + b, 0) / cs.length; medio = true; } else motivo = "nenhum tecido com valor";
+      }
+      if (custo == null) faltam++; else total += custo;
+      itens.push({ p, q, vu, custo, motivo, medio });
+    }
+    return { itens, total, faltam };
+  }
+  const vendaCaixa = (cadId) => { const v = valores.find(x => x.cadeira_id === cadId && x.empresa_id === perfil.empresa_id); return v ? Number(v.valor) : null; };
 
   async function excluirProdutos(ids) {
     const nomes = ids.map(id => cadeiras.find(c => c.id === id)?.nome).filter(Boolean);
@@ -128,8 +160,8 @@ export default function FichasTecnicas({ perfil, secao }) {
     return data;
   }
   function abrirPeca(p) {
-    setF(p ? { id: p.id, nome: p.nome, tipo: p.tipo, materia_id: p.materia_id || "", qtd: String(p.quantidade), un: p.unidade, origem: p.origem, fornecedor: p.fornecedor || "", obs: p.observacao || "", tec: pecaTec.filter(x => x.peca_id === p.id).map(x => ({ cor_id: x.cor_id, qtd: String(x.quantidade) })) }
-           : { nome: "", tipo: "espuma", materia_id: "", qtd: "", un: "un", origem: "externa", fornecedor: "", obs: "", tec: [] });
+    setF(p ? { id: p.id, nome: p.nome, tipo: p.tipo, materia_id: p.materia_id || "", qtd: String(p.quantidade), un: p.unidade, origem: p.origem, fornecedor: p.fornecedor || "", obs: p.observacao || "", vu: p.valor_unit ?? "", tec: pecaTec.filter(x => x.peca_id === p.id).map(x => ({ cor_id: x.cor_id, qtd: String(x.quantidade) })) }
+           : { nome: "", tipo: "espuma", materia_id: "", qtd: "", un: "un", origem: "externa", fornecedor: "", obs: "", vu: "", tec: [] });
     setErro(""); setModal({ tipo: "peca" });
   }
   function mudarTipo(t) { setF(x => ({ ...x, tipo: t, origem: origemPadrao(t), un: t === "tecido" ? "m" : x.un, materia_id: t === "tecido" ? "" : x.materia_id })); }
@@ -147,7 +179,9 @@ export default function FichasTecnicas({ perfil, secao }) {
         setBusy(true);
     try {
       const fi = await garantirFicha(cadSel.id, cadSel.qtd_cadeiras);
-      const dados = { nome: f.nome.trim(), tipo: f.tipo, materia_id: f.tipo === "tecido" ? null : (f.materia_id || null), quantidade: q, unidade: f.un, origem: f.origem,
+      const vuTxt = String(f.vu ?? "").trim(), vu = vuTxt === "" ? null : num(vuTxt);
+    if (vuTxt !== "" && (isNaN(vu) || vu < 0)) return setErro("Valor unitário inválido.");
+    const dados = { valor_unit: verValores() ? vu : undefined, nome: f.nome.trim(), tipo: f.tipo, materia_id: f.tipo === "tecido" ? null : (f.materia_id || null), quantidade: q, unidade: f.un, origem: f.origem,
         fornecedor: f.origem === "externa" ? (f.fornecedor.trim() || null) : null, observacao: f.obs.trim() || null };
       let pid = f.id, error;
       if (f.id) ({ error } = await supabase.from("ficha_pecas").update(dados).eq("id", f.id));
@@ -265,6 +299,7 @@ export default function FichasTecnicas({ perfil, secao }) {
 
   // ---------- telas ----------
   if (cadSel) {
+    const cxSel = custoCaixa(cadSel.id, tecCalc), venda = vendaCaixa(cadSel.id);
     return (
       <div className="card">
         <style>{css}</style>
@@ -284,10 +319,17 @@ export default function FichasTecnicas({ perfil, secao }) {
           <h1>{cadSel.nome}</h1>
           <div className="muted">{cadSel.qtd_cadeiras ? `${cadSel.qtd_cadeiras} cadeiras por caixa · ` : ""}Composição de 1 caixa · {pecasSel.length} {pecasSel.length === 1 ? "peça" : "peças"}</div>
           {pecasSel.length === 0 && <p className="muted no-print">Ainda não há peças. Clique em "Adicionar peça" (tecido, espuma do assento, espuma do encosto, estrutura, cola...) — tudo por caixa.</p>}
+          {pecasSel.length > 0 && verValores() && <div className="no-print row" style={{ marginTop: 10, gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <span className="muted">Calcular o custo com o tecido:</span>
+            <select value={tecCalc} onChange={e => setTecCalc(e.target.value)}>
+              <option value="">Média dos tecidos com valor</option>
+              {[...cores].filter(c => c.ativo).sort((x, y) => String(x.numero).localeCompare(String(y.numero), "pt", { numeric: true })).map(c => <option key={c.id} value={c.id}>{corTxt(c)}</option>)}
+            </select>
+          </div>}
           {pecasSel.length > 0 && (
             <div style={{ overflowX: "auto", marginTop: 10 }}>
               <table>
-                <thead><tr><th>Nº</th><th>Peça</th><th>Por caixa</th><th>Origem</th><th>Item do estoque</th><th className="no-print"></th></tr></thead>
+                <thead><tr><th>Nº</th><th>Peça</th><th>Por caixa</th><th>Origem</th><th>Item do estoque</th>{verValores() && <th className="no-print" style={{ textAlign: "right" }}>Custo</th>}<th className="no-print"></th></tr></thead>
                 <tbody>
                   {pecasSel.map((p, i) => (
                     <tr key={p.id}>
@@ -296,6 +338,9 @@ export default function FichasTecnicas({ perfil, secao }) {
                       <td>{qtd(p.quantidade)} {p.unidade}{pecaTec.filter(x => x.peca_id === p.id).map(x => <div key={x.id} className="muted">{(corTxt(cores.find(c => c.id === x.cor_id)) || "").replace("Tecido ", "Tec. ")}: {qtd(x.quantidade)} {p.unidade}</div>)}</td>
                       <td>{ORIGEM[p.origem]}{p.fornecedor && <div className="muted">{p.fornecedor}</div>}</td>
                       <td>{p.tipo === "tecido" ? <span className="muted">conforme o tecido do pedido</span> : p.materia_id ? mat(p.materia_id)?.nome : <span className="pill falta">sem vínculo</span>}</td>
+                      {verValores() && (() => { const it = cxSel?.itens.find(x => x.p.id === p.id); return <td className="no-print" style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                        {it?.custo != null ? <><b>{moeda(it.custo)}</b><div className="muted" style={{ fontSize: 12 }}>{it.medio ? "média dos tecidos com valor" : `${qtd(it.q)} ${p.unidade} × ${moeda(it.vu)}`}</div></> : <span className="pill falta" title={it?.motivo}>{it?.motivo || "sem valor"}</span>}
+                      </td>; })()}
                       <td className="no-print" style={{ whiteSpace: "nowrap" }}>
                         <button className="btn sm" onClick={() => abrirPeca(p)} aria-label="Editar"><Pencil size={13} /></button>{" "}
                         <button className="btn sm" onClick={() => excluirPeca(p)} aria-label="Excluir"><Trash2 size={13} /></button>
@@ -303,9 +348,15 @@ export default function FichasTecnicas({ perfil, secao }) {
                     </tr>
                   ))}
                 </tbody>
+                {verValores() && cxSel && <tfoot className="no-print"><tr><td colSpan={5} style={{ textAlign: "right" }}><b>Custo da caixa{cxSel.faltam ? " (parcial)" : ""}</b></td><td style={{ textAlign: "right" }}><b>{moeda(cxSel.total)}</b></td><td></td></tr></tfoot>}
               </table>
             </div>
           )}
+          {pecasSel.length > 0 && verValores() && cxSel && <div className="no-print" style={{ marginTop: 10, display: "grid", gap: 4 }}>
+            {cxSel.faltam > 0 && <div className="muted">Falta valor em {cxSel.faltam} {cxSel.faltam === 1 ? "peça" : "peças"}; o custo acima ainda não está completo. Edite a peça e informe o valor, ou cadastre o valor do item na Matéria-prima.</div>}
+            {venda != null && <div>Valor de venda da caixa: <b>{moeda(venda)}</b> · {venda - cxSel.total >= 0 ? "Sobra" : "Prejuízo"}: <b style={{ color: venda - cxSel.total >= 0 ? "#166534" : "#b42318" }}>{moeda(Math.abs(venda - cxSel.total))}</b>{venda > 0 && <> ({((venda - cxSel.total) / venda * 100).toFixed(1).replace(".", ",")}% do valor)</>}</div>}
+            {venda == null && <div className="muted">Cadastre o valor da caixa no produto para ver quanto sobra.</div>}
+          </div>}
         </div>
 
         {modal?.tipo === "copia" && copia && (
@@ -363,6 +414,9 @@ export default function FichasTecnicas({ perfil, secao }) {
                 </div>))}
               <div><button type="button" className="btn sm" onClick={() => setF({ ...f, tec: [...(f.tec || []), { cor_id: "", qtd: "" }] })}><Plus size={13} /> Metragem por tecido</button></div>
             </div>}
+            {verValores() && (() => { const m = f.materia_id ? mat(f.materia_id) : null; return m && Number(m.valor) > 0
+              ? <div className="muted">Valor para o custo: {moeda(m.valor)} por {m.unidade} (vem do estoque)</div>
+              : <label>{f.tipo === "tecido" ? "Valor do metro (R$) — usado se o tecido não tiver valor no estoque" : "Valor unitário (R$) — para calcular o custo da caixa"}<input type="number" step="any" min="0" inputMode="decimal" value={f.vu ?? ""} onChange={e => setF({ ...f, vu: e.target.value })} placeholder={f.tipo === "tecido" ? "opcional" : `R$ por ${f.un}`} /></label>; })()}
             <label>De onde vem?
               <select value={f.origem} onChange={e => setF({ ...f, origem: e.target.value })}>{Object.entries(ORIGEM).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
             </label>
@@ -407,7 +461,7 @@ export default function FichasTecnicas({ perfil, secao }) {
           return (
             <div key={c.id} className="cadrow" onClick={() => { setSel(c.id); setErro(""); }}>
               <input type="checkbox" aria-label={`Selecionar ${c.nome}`} style={{ width: 18, height: 18, flex: "none" }} checked={excl.has(c.id)} onClick={e => e.stopPropagation()} onChange={e => setExcl(m => { const x = new Set(m); e.target.checked ? x.add(c.id) : x.delete(c.id); return x; })} />
-              <div style={{ flex: 1 }}><b>{c.nome}</b><div className="muted">{c.qtd_cadeiras ? `${CAIXAS[c.tipo_caixa]?.rot || c.qtd_cadeiras + " cadeiras"} por caixa` : "quantidade de cadeiras não informada"} · {n ? `${n} ${n === 1 ? "peça" : "peças"} na composição` : "sem composição ainda"}{verValores() && perfil.papel === "fornecedor" && (() => { const v = valores.find(x => x.cadeira_id === c.id && x.empresa_id === perfil.empresa_id); return v ? ` · ${moeda(v.valor)} por caixa` : " · sem valor da caixa"; })()}</div></div>
+              <div style={{ flex: 1 }}><b>{c.nome}</b><div className="muted">{c.qtd_cadeiras ? `${CAIXAS[c.tipo_caixa]?.rot || c.qtd_cadeiras + " cadeiras"} por caixa` : "quantidade de cadeiras não informada"} · {n ? `${n} ${n === 1 ? "peça" : "peças"} na composição` : "sem composição ainda"}{verValores() && perfil.papel === "fornecedor" && (() => { const v = valores.find(x => x.cadeira_id === c.id && x.empresa_id === perfil.empresa_id); return v ? ` · ${moeda(v.valor)} por caixa` : " · sem valor da caixa"; })()}{verValores() && n > 0 && (() => { const cc = custoCaixa(c.id, ""); return ` · custo ${cc.faltam ? "parcial " : ""}${moeda(cc.total)}`; })()}</div></div>
               <div className="row" style={{ gap: 6 }}>
                 <button className="btn sm" title="Excluir produto" aria-label={`Excluir ${c.nome}`} onClick={e => { e.stopPropagation(); excluirProdutos([c.id]); }}><Trash2 size={14} /></button>
                 <button className="btn sm" title="Editar produto" aria-label={`Editar ${c.nome}`} onClick={e => { e.stopPropagation(); setProd({ id: c.id, base: c.nome_base || c.nome, tipo: c.tipo_caixa || (c.qtd_cadeiras === 4 ? "4" : "2"), valor: valores.find(v => v.cadeira_id === c.id && v.empresa_id === perfil.empresa_id)?.valor ?? "" }); window.scrollTo?.({ top: 0, behavior: "smooth" }); }}><Pencil size={14} /></button>
