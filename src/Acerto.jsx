@@ -55,8 +55,8 @@ export function imprimirAcerto(d) {
   const grupos = agrupar(reqs);
   const colsR = grupos.map(g => {
     const tot = r2(g.lista.reduce((x, r) => x + totalReq(itensR.filter(i => i.requisicao_id === r.id)), 0));
-    const lin = g.lista.map(r => { const it = itensR.filter(i => i.requisicao_id === r.id); return `<tr><td>${esc(r.numero)}<br><small>${fmtData(r.data)}</small></td><td>${esc(resumoReq(it))}</td><td class="n">${moeda(totalReq(it))}</td></tr>`; }).join("");
-    return `<div class="col"><table><thead><tr><th colspan="3">${esc(g.nome)}</th></tr></thead><tbody>${lin}</tbody><tfoot><tr><td colspan="2">Total (${g.lista.length})</td><td class="n">${moeda(tot)}</td></tr></tfoot></table></div>`;
+    const lin = g.lista.map(r => { const it = itensR.filter(i => i.requisicao_id === r.id); return `<tr><td>${esc(r.numero)}</td><td>${fmtData(r.data)}</td><td class="n">${moeda(totalReq(it))}</td></tr>`; }).join("");
+    return `<div class="col"><table><thead><tr><th colspan="3">${esc(g.nome)}</th></tr><tr><th>Nº</th><th>Data</th><th class="n">Valor</th></tr></thead><tbody>${lin}</tbody><tfoot><tr><td colspan="2">Total (${g.lista.length})</td><td class="n">${moeda(tot)}</td></tr></tfoot></table></div>`;
   }).join("");
   const linhasE = ents.map(e => { const it = itensE.filter(i => i.entrega_id === e.id); return `<tr><td>${num4(e.numero)}</td><td>${fmtData(e.data)}</td><td>${esc(e.destinatario)}</td><td>${esc(resumoEntrega(it))}</td><td class="n">${moeda(totalEntrega(it))}</td></tr>`; }).join("");
   const parcelas = (ac.parcelas || []).map(p => `<tr><td>${formaNome(p.forma)}${p.numero ? " nº " + esc(p.numero) : ""}${p.banco ? " — " + esc(p.banco) : ""}</td><td>${fmtData(p.data)}</td><td>${esc(p.conta_nome || "—")}</td><td class="n">${moeda(p.valor)}</td></tr>`).join("");
@@ -65,7 +65,7 @@ export function imprimirAcerto(d) {
   header{display:grid;grid-template-columns:180px 1fr auto;gap:12px;align-items:center;border-bottom:2px solid #111;padding-bottom:8px;margin-bottom:10px}
   .emp span{font-size:10px;color:#444}.tit{text-align:right}.t1{font-size:17px;font-weight:700}.t2{font-size:13px}
   h2{font-size:11px;margin:8px 0 3px}.cols{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:8px;align-items:start}.col th{text-align:center;font-size:10px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:2px 4px;vertical-align:top;text-align:left}
-  th{background:#eee}td.n,th.n{text-align:right;white-space:nowrap}small{color:#555}tr{break-inside:avoid}
+  th{background:#eee}td.n,th.n{text-align:right;white-space:nowrap}.col td{white-space:nowrap}small{color:#555}tr{break-inside:avoid}
   tfoot td{font-weight:700;background:#f5f5f5}.final{margin-top:8px;border:2px solid #111;padding:6px 12px;display:grid;gap:2px;font-size:11px;break-inside:avoid}
   .final div{display:flex;justify-content:space-between}.final .v{font-size:15px;font-weight:700;border-top:1px solid #111;padding-top:6px;margin-top:4px}
   .ass{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:26px;break-inside:avoid}.ass div{border-top:1px solid #111;text-align:center;padding-top:4px;font-size:10px}
@@ -83,7 +83,7 @@ export function imprimirAcerto(d) {
   ${parcelas ? `<h2>Como o valor vai entrar</h2><table><thead><tr><th>Forma</th><th>Entra no caixa em</th><th>Conta</th><th class="n">Valor</th></tr></thead><tbody>${parcelas}</tbody></table>` : ""}
   ${ac.obs ? `<p><b>Observação:</b> ${esc(ac.obs)}</p>` : ""}
   <div class="ass"><div>${esc(empresaNome)}</div><div>Cel Móveis</div></div>
-  </div><script>addEventListener('load',function(){var c=document.getElementById('c'),h=c.offsetHeight,max=186*3.78;if(h>max)c.style.zoom=Math.max(.45,max/h)})</script></body></html>`;
+  </div><script>function fit(){var c=document.getElementById('c');c.style.zoom=1;var h=c.offsetHeight,max=180*3.78;if(h>max)c.style.zoom=Math.max(.4,max/h)}addEventListener('load',fit);addEventListener('beforeprint',fit)</script></body></html>`;
   const f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
   document.body.appendChild(f);
   f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
