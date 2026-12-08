@@ -10,6 +10,7 @@ export const MODULOS = [
   { k: "fichas", n: "Produtos e fichas", d: "Produtos (caixas) e a composição de cada um" },
   { k: "carregamento", n: "Carregamento", d: "Montagem de cargas" },
   { k: "entregas", n: "Entregas", d: "Comprovante de entrega em 2 vias" },
+  { k: "acerto", n: "Acerto", d: "Entregas menos requisições, relatório e lançamento no Financeiro" },
   { k: "solicitacoes", n: "Solicitações", d: "Coletas e entregas de material" },
   { k: "rh", n: "RH", d: "Equipe, ponto, vales e 13º" },
   { k: "financeiro", n: "Financeiro", d: "Contas, cheques e saldos" },

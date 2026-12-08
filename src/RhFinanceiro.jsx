@@ -12,7 +12,7 @@ export default function RhFinanceiro({ rh, sub, perfil, irPara }) {
       
       {aba === "folha" && <Folha rh={rh} perfil={perfil} irPara={irPara} />}
       {aba === "vales" && <Vales rh={rh} />}
-      {aba === "13" && <Decimo rh={rh} />}
+      {aba === "13" && <Decimo rh={rh} perfil={perfil} />}
     </div>
   );
 }
@@ -153,19 +153,58 @@ function avos(f, ano, ateHoje) {
   }
   return n;
 }
-function Decimo({ rh }) {
+const PARC13 = { "1": { n: "1ª parcela (50%)", pct: 0.5, nome: "1ª parcela", dia: "11-30" }, "2": { n: "2ª parcela (50%)", pct: 0.5, nome: "2ª parcela", dia: "12-20" }, u: { n: "Parcela única (100%)", pct: 1, nome: "parcela única", dia: "12-20" } };
+function Decimo({ rh, perfil }) {
   const [ano, setAno] = useState(new Date().getFullYear());
+  const [env, setEnv] = useState(null); const [msg, setMsg] = useState(""); const [busy, setBusy] = useState(false);
+  const podeEnviar = perfil?.papel === "fornecedor";
   const lista = rh.funcs.filter(f => f.admissao.slice(0, 4) <= String(ano) && (!f.demissao || f.demissao.slice(0, 4) >= String(ano)));
   const linhas = lista.map(f => { const sal = Number(f.salario || 0); const a1 = avos(f, ano, ano === new Date().getFullYear()), a2 = avos(f, ano, false); return { f, sal, a1, a2, v1: sal / 12 * a1, v2: sal / 12 * a2 }; });
   const t1 = linhas.reduce((s, l) => s + l.v1, 0), t2 = linhas.reduce((s, l) => s + l.v2, 0);
   const anos = [...new Set([new Date().getFullYear(), ...rh.funcs.map(f => Number(f.admissao.slice(0, 4)))])].sort((a, b) => b - a);
+  const enviaveis = linhas.filter(l => l.f.salario != null && l.v2 > 0);
+  const refDe = (f, par) => `decimo:${f.id}:${ano}:${par}`;
+  const valorPar = (l, par) => Math.round(l.v2 * PARC13[par].pct * 100) / 100;
+  async function carregarJa(par) {
+    const { data } = await supabase.from("fin_titulos").select("origem_ref,status").like("origem_ref", `decimo:%:${ano}:${par}`);
+    return new Map((data || []).map(x => [x.origem_ref, x.status]));
+  }
+  async function abrirEnvio() { setMsg(""); const ja = await carregarJa("2"); setEnv({ par: "2", venc: `${ano}-${PARC13["2"].dia}`, ja, erro: "" }); }
+  async function mudarPar(par) { const ja = await carregarJa(par); setEnv(e => ({ ...e, par, venc: `${ano}-${PARC13[par].dia}`, ja, erro: "" })); }
+  async function transmitir() {
+    if (!env.venc) return setEnv({ ...env, erro: "Informe a data de pagamento." });
+    setBusy(true);
+    try {
+      const { data: cats } = await supabase.from("fin_categorias").select("id,nome");
+      const cat = (cats || []).find(c => /13|d[ée]cimo/i.test(c.nome))?.id || (cats || []).find(c => /^sal[aá]rio/i.test(c.nome.trim()))?.id || (cats || []).find(c => /sal[aá]rio|folha|funcion/i.test(c.nome))?.id || null;
+      let novos = 0, atual = 0, pagos = 0;
+      for (const l of enviaveis) {
+        const ref = refDe(l.f, env.par), st = env.ja.get(ref), valor = valorPar(l, env.par);
+        if (valor <= 0) continue;
+        if (st === "pago") { pagos++; continue; }
+        if (st === "aberto") { const { error } = await supabase.from("fin_titulos").update({ valor, vencimento: env.venc }).eq("origem_ref", ref).eq("empresa_id", rh.empresa_id); if (error) throw error; atual++; continue; }
+        const { error } = await supabase.from("fin_titulos").insert({ empresa_id: rh.empresa_id, tipo: "pagar", descricao: `13º salário — ${l.f.nome} (${PARC13[env.par].nome}/${ano})`, pessoa: l.f.nome, valor, vencimento: env.venc, categoria_id: cat, origem_ref: ref, observacao: "Enviado pelo 13º do RH" });
+        if (error) throw error; novos++;
+      }
+      setEnv(null); setMsg(`Enviado ao Financeiro: ${novos} novo(s), ${atual} atualizado(s)${pagos ? `, ${pagos} já pago(s) (não mexi)` : ""}. Veja na aba Financeiro › Contas a pagar.`);
+    } catch (e) { setEnv(x => ({ ...x, erro: e.message })); }
+    setBusy(false);
+  }
   return (
     <div>
+      {msg && <div className="alerta" role="status" style={{ borderColor: "#16a34a", background: "#f0fdf4", marginBottom: 10 }}><span>{msg}</span></div>}
       <div className="row" style={{ marginBottom: 10 }}><label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>Ano<select value={ano} onChange={e => setAno(Number(e.target.value))}>{anos.map(a => <option key={a}>{a}</option>)}</select></label></div>
       <div className="kpis"><Kpi t="13º acumulado até hoje" v={brl(t1)} s="soma de todos" /><Kpi t={`13º previsto em ${ano}`} v={brl(t2)} s="se todos ficarem até dezembro" c="verd" /></div>
       {linhas.length === 0 ? <p className="muted">Nenhum funcionário neste ano.</p> :
         <div style={{ overflowX: "auto" }}><table><thead><tr><th>Funcionário</th><th>Salário</th><th>Avos até hoje</th><th>13º acumulado</th><th>Avos no ano</th><th>13º previsto</th></tr></thead>
           <tbody>{linhas.map(l => <tr key={l.f.id}><td><b>{l.f.nome}</b>{l.f.demissao ? <div className="muted">saiu em {fmtData(l.f.demissao)}</div> : null}</td><td>{l.f.salario == null ? "—" : brl(l.sal)}</td><td>{l.a1}/12</td><td>{brl(l.v1)}</td><td>{l.a2}/12</td><td><b>{brl(l.v2)}</b></td></tr>)}</tbody></table></div>}
+      {podeEnviar && enviaveis.length > 0 && <div className="row" style={{ margin: "12px 0", flexWrap: "wrap" }}><button className="btn primary" onClick={abrirEnvio}>Transmitir 13º ao Financeiro ({enviaveis.length})</button><span className="muted">Cria uma conta a pagar por funcionário, com a parcela que você escolher.</span></div>}
+      {env && <Modal titulo={`Transmitir 13º de ${ano}`} onClose={() => setEnv(null)} onSubmit={transmitir} erro={env.erro} busy={busy} salvar={`Enviar ${enviaveis.length} ao Financeiro`}>
+        <label>Qual parcela?<select value={env.par} onChange={e => mudarPar(e.target.value)}>{Object.entries(PARC13).map(([k, v]) => <option key={k} value={k}>{v.n}</option>)}</select></label>
+        <label>Data do pagamento<input type="date" value={env.venc} onChange={e => setEnv({ ...env, venc: e.target.value })} /></label>
+        <div className="muted">{enviaveis.length} conta(s) a pagar · total <b>{brl(enviaveis.reduce((t, l) => t + valorPar(l, env.par), 0))}</b>. Usa o 13º previsto do ano (avos no ano). Quem já foi enviado e ainda não foi pago é atualizado; quem já foi pago não é alterado.</div>
+        <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: 14 }}>{enviaveis.map(l => <li key={l.f.id}>{l.f.nome} — {brl(valorPar(l, env.par))}{env.ja.get(refDe(l.f, env.par)) ? ` (já enviado${env.ja.get(refDe(l.f, env.par)) === "pago" ? " e pago" : ""})` : ""}</li>)}</ul>
+      </Modal>}
       <p className="muted">Cálculo: salário ÷ 12 × meses trabalhados no ano (mês com 15 dias ou mais de trabalho conta como 1/12). Considera só o salário base — médias de extras, INSS e IR não entram. Pagamento: 1ª parcela até 30/11 e 2ª até 20/12.</p>
     </div>
   );
