@@ -20,9 +20,9 @@ import { SECOES } from "./secoes.js";
 import { MODULOS, TODOS, definirVerValores, moduloLiberado } from "./permissoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.48.0";
+const VERSION = "0.49.0";
 const NOVIDADES = [
-  "Nova aba Acerto: entregas menos requisições, com opção de tirar itens, imprimir o relatório e lançar o valor no Financeiro com data e forma de entrada.",
+  "Acerto: informe a % do acerto sobre as entregas e o sistema sugere quais requisições mais recentes deixar para o próximo mês.",
   "Requisições: dá para lançar material de outro fornecedor (espuma, estrutura), com o valor a acertar com a Cel.",
 ];
 const PAPEIS = { pendente: "Aguardando liberação", admin: "Administrador", cel: "Cel Móveis", fornecedor: "Terceirizada", almoxarife: "Almoxarife (Cel)" };

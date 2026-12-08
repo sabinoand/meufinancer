@@ -13,6 +13,7 @@ const css = `
 .ac-lin{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:10px;padding:10px 14px;border-top:1px solid #f0f1f5;align-items:start;cursor:pointer}
 .ac-lin.off{opacity:.45}.ac-lin small{color:#6b7385;display:block}
 .ac-lin input{margin-top:3px}
+.ac-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px;align-items:start;margin-bottom:14px}.ac-cols .ac-bloco{margin-bottom:0}
 .ac-vazio{padding:16px 14px;color:#6b7385}
 .ac-filtro{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:12px}
 .ac-filtro label{display:grid;gap:3px;font-size:12px;color:#6b7385}
@@ -37,38 +38,52 @@ const totalEntrega = (itens) => r2(itens.reduce((a, i) => a + i.caixas * Number(
 const resumoReq = (itens) => itens.map(i => `${i.quantidade} ${i.unidade || ""} ${i.descricao}`.replace(/\s+/g, " ").trim()).join("; ");
 const totalReq = (itens) => r2(itens.reduce((a, i) => a + Number(i.total || 0), 0));
 
+const FORN_CEL = "Cel Móveis";
+const nomeForn = (r) => (r.fornecedor && r.fornecedor.trim()) || FORN_CEL;
+// agrupa requisições por fornecedor (Cel primeiro, depois ordem alfabética)
+const agrupar = (reqs) => {
+  const m = new Map();
+  reqs.forEach(r => { const n = nomeForn(r); if (!m.has(n)) m.set(n, []); m.get(n).push(r); });
+  return [...m.entries()].sort((a, b) => a[0] === FORN_CEL ? -1 : b[0] === FORN_CEL ? 1 : a[0].localeCompare(b[0], "pt-BR")).map(([nome, lista]) => ({ nome, lista }));
+};
+
 // ---------- relatório para imprimir ----------
 export function imprimirAcerto(d) {
   const { ac, ents, itensE, reqs, itensR, empresaNome, docs } = d;
   const logo = docs?.logo ? `<img src="${docs.logo}" style="max-height:62px;max-width:170px;object-fit:contain">` : `<b style="font-size:20px">${esc(empresaNome)}</b>`;
   const dados = [docs?.cnpj && `CNPJ ${esc(docs.cnpj)}`, docs?.endereco && esc(docs.endereco), docs?.telefone && `Tel. ${esc(docs.telefone)}`].filter(Boolean).join(" · ");
-  const linhasE = ents.map(e => { const it = itensE.filter(i => i.entrega_id === e.id); return `<tr><td>${num4(e.numero)}</td><td>${fmtData(e.data)}</td><td>${esc(e.destinatario)}${e.pedido_ref ? "<br><small>Ref. " + esc(e.pedido_ref) + "</small>" : ""}</td><td>${esc(resumoEntrega(it))}</td><td class="n">${moeda(totalEntrega(it))}</td></tr>`; }).join("");
-  const linhasR = reqs.map(r => { const it = itensR.filter(i => i.requisicao_id === r.id); return `<tr><td>${esc(r.numero)}</td><td>${fmtData(r.data)}</td><td>${esc(r.fornecedor || "Retirado na Cel")}</td><td>${esc(resumoReq(it))}</td><td class="n">${moeda(totalReq(it))}</td></tr>`; }).join("");
+  const grupos = agrupar(reqs);
+  const colsR = grupos.map(g => {
+    const tot = r2(g.lista.reduce((x, r) => x + totalReq(itensR.filter(i => i.requisicao_id === r.id)), 0));
+    const lin = g.lista.map(r => { const it = itensR.filter(i => i.requisicao_id === r.id); return `<tr><td>${esc(r.numero)}<br><small>${fmtData(r.data)}</small></td><td>${esc(resumoReq(it))}</td><td class="n">${moeda(totalReq(it))}</td></tr>`; }).join("");
+    return `<div class="col"><table><thead><tr><th colspan="3">${esc(g.nome)}</th></tr></thead><tbody>${lin}</tbody><tfoot><tr><td colspan="2">Total (${g.lista.length})</td><td class="n">${moeda(tot)}</td></tr></tfoot></table></div>`;
+  }).join("");
+  const linhasE = ents.map(e => { const it = itensE.filter(i => i.entrega_id === e.id); return `<tr><td>${num4(e.numero)}</td><td>${fmtData(e.data)}</td><td>${esc(e.destinatario)}</td><td>${esc(resumoEntrega(it))}</td><td class="n">${moeda(totalEntrega(it))}</td></tr>`; }).join("");
   const parcelas = (ac.parcelas || []).map(p => `<tr><td>${formaNome(p.forma)}${p.numero ? " nº " + esc(p.numero) : ""}${p.banco ? " — " + esc(p.banco) : ""}</td><td>${fmtData(p.data)}</td><td>${esc(p.conta_nome || "—")}</td><td class="n">${moeda(p.valor)}</td></tr>`).join("");
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Acerto</title><style>
-  @page{size:A4;margin:12mm}*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#111;margin:0}
+  @page{size:A4 landscape;margin:8mm}*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;font-size:9px;color:#111;margin:0}
   header{display:grid;grid-template-columns:180px 1fr auto;gap:12px;align-items:center;border-bottom:2px solid #111;padding-bottom:8px;margin-bottom:10px}
   .emp span{font-size:10px;color:#444}.tit{text-align:right}.t1{font-size:17px;font-weight:700}.t2{font-size:13px}
-  h2{font-size:13px;margin:14px 0 4px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:4px 6px;vertical-align:top;text-align:left}
+  h2{font-size:11px;margin:8px 0 3px}.cols{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:8px;align-items:start}.col th{text-align:center;font-size:10px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:2px 4px;vertical-align:top;text-align:left}
   th{background:#eee}td.n,th.n{text-align:right;white-space:nowrap}small{color:#555}tr{break-inside:avoid}
-  tfoot td{font-weight:700;background:#f5f5f5}.final{margin-top:14px;border:2px solid #111;padding:10px 14px;display:grid;gap:4px;font-size:13px;break-inside:avoid}
-  .final div{display:flex;justify-content:space-between}.final .v{font-size:18px;font-weight:700;border-top:1px solid #111;padding-top:6px;margin-top:4px}
-  .ass{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:46px;break-inside:avoid}.ass div{border-top:1px solid #111;text-align:center;padding-top:4px;font-size:10px}
-  </style></head><body>
+  tfoot td{font-weight:700;background:#f5f5f5}.final{margin-top:8px;border:2px solid #111;padding:6px 12px;display:grid;gap:2px;font-size:11px;break-inside:avoid}
+  .final div{display:flex;justify-content:space-between}.final .v{font-size:15px;font-weight:700;border-top:1px solid #111;padding-top:6px;margin-top:4px}
+  .ass{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:26px;break-inside:avoid}.ass div{border-top:1px solid #111;text-align:center;padding-top:4px;font-size:10px}
+  </style></head><body><div id="c">
   <header><div>${logo}</div><div class="emp"><b>${esc(empresaNome)}</b><br><span>${dados}</span></div>
   <div class="tit"><div class="t1">ACERTO${ac.numero ? " Nº " + ac.numero : " (prévia)"}</div><div class="t2">${esc(ac.titulo || "Cel Móveis")}</div><div class="t2">${fmtData(ac.data)}</div></div></header>
   <h2>Entregas feitas (+)</h2>
   <table><thead><tr><th>Nº</th><th>Data</th><th>Destinatário</th><th>Produtos</th><th class="n">Valor</th></tr></thead><tbody>${linhasE || `<tr><td colspan="5">Nenhuma entrega.</td></tr>`}</tbody>
   <tfoot><tr><td colspan="4">Total das entregas (${ents.length})</td><td class="n">${moeda(ac.total_entregas)}</td></tr></tfoot></table>
-  <h2>Requisições de material (−)</h2>
-  <table><thead><tr><th>Nº</th><th>Data</th><th>Origem</th><th>Material</th><th class="n">Valor</th></tr></thead><tbody>${linhasR || `<tr><td colspan="5">Nenhuma requisição.</td></tr>`}</tbody>
-  <tfoot><tr><td colspan="4">Total das requisições (${reqs.length})</td><td class="n">${moeda(ac.total_requisicoes)}</td></tr></tfoot></table>
+  <h2>Requisições de material (−) — por fornecedor</h2>
+  ${colsR ? `<div class="cols" style="--n:${grupos.length}">${colsR}</div>` : `<p>Nenhuma requisição.</p>`}
+  <div style="display:none"></div>
   <div class="final"><div><span>Entregas</span><span>${moeda(ac.total_entregas)}</span></div><div><span>(−) Requisições</span><span>${moeda(ac.total_requisicoes)}</span></div>
   <div class="v"><span>${ac.saldo >= 0 ? "VALOR A RECEBER DA CEL" : "VALOR A PAGAR À CEL"}</span><span>${moeda(Math.abs(ac.saldo))}</span></div></div>
   ${parcelas ? `<h2>Como o valor vai entrar</h2><table><thead><tr><th>Forma</th><th>Entra no caixa em</th><th>Conta</th><th class="n">Valor</th></tr></thead><tbody>${parcelas}</tbody></table>` : ""}
   ${ac.obs ? `<p><b>Observação:</b> ${esc(ac.obs)}</p>` : ""}
   <div class="ass"><div>${esc(empresaNome)}</div><div>Cel Móveis</div></div>
-  </body></html>`;
+  </div><script>addEventListener('load',function(){var c=document.getElementById('c'),h=c.offsetHeight,max=186*3.78;if(h>max)c.style.zoom=Math.max(.45,max/h)})</script></body></html>`;
   const f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
   document.body.appendChild(f);
   f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
@@ -93,6 +108,8 @@ export default function Acerto({ perfil, secao }) {
   const [f, setF] = useState({ titulo: "", data: hoje(), obs: "", lancar: true, parcelas: [] });
   const [erro, setErro] = useState(""); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState("");
   const [carregado, setCarregado] = useState(false);
+  const [pct, setPct] = useState("30");
+  const [sug, setSug] = useState(null);
 
   const carregar = useCallback(async () => {
     const rs = await Promise.all([
@@ -127,6 +144,42 @@ export default function Acerto({ perfil, secao }) {
   const sd = r2(te - tr);
   const semValor = escE.filter(e => itE(e.id).some(i => i.valor_unit == null || Number(i.valor_unit) === 0));
 
+  const totalGrupo = (l) => r2(l.reduce((a, r) => a + totalReq(itR(r.id)), 0));
+
+  // Sugere quais requisições deixar para o próximo acerto: valor final = pct% das entregas marcadas.
+  // Só deixa de fora as mais recentes (nunca uma antiga com outras mais novas entrando) e busca o valor mais próximo.
+  function sugerir() {
+    const p = parse(pct);
+    if (!(p > 0 && p <= 100)) return setSug({ erro: "Informe uma porcentagem entre 1 e 100." });
+    const teSel = r2(entsV.filter(e => selE.has(e.id)).reduce((a, e) => a + totalEntrega(itE(e.id)), 0));
+    if (teSel <= 0) return setSug({ erro: "Marque as entregas primeiro (com valor)." });
+    const meta = r2(teSel * p / 100);                 // quanto quero receber
+    const lista = [...reqsV].map(r => ({ r, v: totalReq(itR(r.id)) })).sort((a, b) => b.r.data.localeCompare(a.r.data) || String(b.r.created_at).localeCompare(String(a.r.created_at)));
+    const tot = r2(lista.reduce((a, x) => a + x.v, 0));
+    const alvo = r2(tot - (teSel - meta));            // quanto de requisição deixar para depois
+    let deixar = [];
+    if (alvo > 0) {
+      // janela: as mais recentes até cobrir o alvo, mais algumas de folga
+      let acc = 0, n = 0;
+      while (n < lista.length && acc < alvo) { acc += lista[n].v; n++; }
+      const jan = lista.slice(0, Math.min(lista.length, n + 3, 18));
+      let melhor = null;
+      for (let m = 1; m < (1 << jan.length); m++) {
+        let soma = 0, idade = 0;
+        for (let i = 0; i < jan.length; i++) if (m & (1 << i)) { soma += jan[i].v; idade += i; }
+        const dif = Math.abs(soma - alvo);
+        if (!melhor || dif < melhor.dif - 0.005 || (Math.abs(dif - melhor.dif) <= 0.005 && idade < melhor.idade)) melhor = { m, dif, idade };
+      }
+      if (melhor) deixar = jan.filter((_, i) => melhor.m & (1 << i)).map(x => x.r);
+    }
+    const ids = new Set(deixar.map(r => r.id));
+    const novo = new Set(selR);
+    reqsV.forEach(r => ids.has(r.id) ? novo.delete(r.id) : novo.add(r.id));
+    setSelR(novo);
+    const dep = r2(deixar.reduce((a, r) => a + totalReq(itR(r.id)), 0));
+    const final = r2(teSel - (tot - dep));
+    setSug({ meta, alvo, deixar: deixar.length, dep, final, pctReal: teSel ? Math.round(final / teSel * 1000) / 10 : 0, semNada: alvo <= 0, tot });
+  }
   const alterna = (set, setSet, id) => { const n = new Set(set); n.has(id) ? n.delete(id) : n.add(id); setSet(n); };
   const todos = (lista, set, setSet, on) => { const n = new Set(set); lista.forEach(x => on ? n.add(x.id) : n.delete(x.id)); setSet(n); };
 
@@ -202,10 +255,23 @@ export default function Acerto({ perfil, secao }) {
         <div className="ac-kpis">
           <div className="ac-kpi"><small>Entregas ({escE.length})</small><b>{moeda(te)}</b></div>
           <div className="ac-kpi"><small>(−) Requisições ({escR.length})</small><b>{moeda(tr)}</b></div>
-          <div className={"ac-kpi " + (sd >= 0 ? "verd" : "verm")}><small>{sd >= 0 ? "Valor final a receber" : "Valor final a pagar à Cel"}</small><b>{moeda(Math.abs(sd))}</b></div>
+          <div className={"ac-kpi " + (sd >= 0 ? "verd" : "verm")}><small>{sd >= 0 ? "Valor final a receber" : "Valor final a pagar à Cel"}{te > 0 ? ` · ${(Math.round(sd / te * 1000) / 10).toString().replace(".", ",")}% das entregas` : ""}</small><b>{moeda(Math.abs(sd))}</b></div>
         </div>
         {semValor.length > 0 && <div className="ac-avisos">{semValor.length === 1 ? "1 entrega marcada tem" : `${semValor.length} entregas marcadas têm`} caixas sem valor (nº {semValor.map(e => e.numero).join(", ")}). Elas entram como R$ 0,00 no acerto.</div>}
 
+        <div className="ac-bloco" style={{ padding: 12 }}>
+          <div className="ac-filtro" style={{ marginBottom: 6 }}>
+            <label>Acerto de quantos % das entregas?<input inputMode="decimal" style={{ width: 90 }} value={pct} onChange={e => { setPct(e.target.value); setSug(null); }} /></label>
+            <button className="btn" onClick={sugerir}>Sugerir requisições para o próximo mês</button>
+          </div>
+          {sug?.erro && <div className="err">{sug.erro}</div>}
+          {sug && !sug.erro && <div style={{ fontSize: 14 }}>
+            Meta: receber <b>{moeda(sug.meta)}</b> ({pct}% das entregas). {sug.semNada
+              ? <>As requisições somam {moeda(sug.tot)}, então já dá um valor final acima da meta e nenhuma foi deixada de fora.</>
+              : <>Sugestão: deixar <b>{sug.deixar}</b> {sug.deixar === 1 ? "requisição" : "requisições"} (as mais recentes, {moeda(sug.dep)}) para o próximo mês. O valor final fica <b>{moeda(sug.final)}</b> ({String(sug.pctReal).replace(".", ",")}%). Elas aparecem desmarcadas abaixo e você pode ajustar.</>}
+          </div>}
+          {!sug && <small style={{ color: "#6b7385" }}>Informe a porcentagem e o sistema desmarca as requisições mais recentes que chegam mais perto dela.</small>}
+        </div>
         <div className="ac-bloco">
           <h3><span>Entregas feitas (+)</span><span><button className="btn sm" onClick={() => todos(entsV, selE, setSelE, true)}>Marcar todas</button> <button className="btn sm" onClick={() => todos(entsV, selE, setSelE, false)}>Desmarcar</button></span></h3>
           {entsV.length === 0 && <div className="ac-vazio">Nenhuma entrega pendente de acerto.</div>}
@@ -217,15 +283,18 @@ export default function Acerto({ perfil, secao }) {
             </label>); })}
         </div>
 
-        <div className="ac-bloco">
-          <h3><span>Requisições de material (−)</span><span><button className="btn sm" onClick={() => todos(reqsV, selR, setSelR, true)}>Marcar todas</button> <button className="btn sm" onClick={() => todos(reqsV, selR, setSelR, false)}>Desmarcar</button></span></h3>
-          {reqsV.length === 0 && <div className="ac-vazio">Nenhuma requisição pendente de acerto.</div>}
-          {reqsV.map(r => { const it = itR(r.id); return (
-            <label key={r.id} className={"ac-lin" + (selR.has(r.id) ? "" : " off")}>
-              <input type="checkbox" checked={selR.has(r.id)} onChange={() => alterna(selR, setSelR, r.id)} />
-              <div><b>Requisição {r.numero}</b> · {fmtData(r.data)} · {r.fornecedor || "Retirado na Cel"}<small>{resumoReq(it)}</small></div>
-              <b>{moeda(totalReq(it))}</b>
-            </label>); })}
+        {reqsV.length === 0 && <div className="ac-bloco"><h3><span>Requisições de material (−)</span></h3><div className="ac-vazio">Nenhuma requisição pendente de acerto.</div></div>}
+        <div className="ac-cols">
+          {agrupar(reqsV).map(g => (
+            <div key={g.nome} className="ac-bloco">
+              <h3><span>{g.nome} (−) · {moeda(totalGrupo(g.lista))}</span><span><button className="btn sm" onClick={() => todos(g.lista, selR, setSelR, true)}>Todas</button> <button className="btn sm" onClick={() => todos(g.lista, selR, setSelR, false)}>Nenhuma</button></span></h3>
+              {g.lista.map(r => { const it = itR(r.id); return (
+                <label key={r.id} className={"ac-lin" + (selR.has(r.id) ? "" : " off")}>
+                  <input type="checkbox" checked={selR.has(r.id)} onChange={() => alterna(selR, setSelR, r.id)} />
+                  <div><b>Requisição {r.numero}</b> · {fmtData(r.data)}<small>{resumoReq(it)}</small></div>
+                  <b>{moeda(totalReq(it))}</b>
+                </label>); })}
+            </div>))}
         </div>
 
         <div className="row">
