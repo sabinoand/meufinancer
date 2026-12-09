@@ -15,14 +15,15 @@ import Rh from "./Rh.jsx";
 import Financeiro from "./Financeiro.jsx";
 import Entregas from "./Entregas.jsx";
 import Acerto from "./Acerto.jsx";
+import { ResumoRequisicoes, ResumoEntregas } from "./Resumos.jsx";
 import Avisos, { Sino, useAvisos, AvisoPopup } from "./Avisos.jsx";
 import { SECOES } from "./secoes.js";
 import { MODULOS, TODOS, definirVerValores, moduloLiberado } from "./permissoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.49.1";
+const VERSION = "0.50.0";
 const NOVIDADES = [
-  "Acerto: relatório compacto em uma folha, requisições só com número, data e valor.",
+  "Requisições e Entregas: nova aba para pesquisar quanto foi retirado (metros de tecido, caixas de grampo...) e quantas caixas de cada produto foram entregues, por período.",
   "Requisições: dá para lançar material de outro fornecedor (espuma, estrutura), com o valor a acertar com a Cel.",
 ];
 const PAPEIS = { pendente: "Aguardando liberação", admin: "Administrador", cel: "Cel Móveis", fornecedor: "Terceirizada", almoxarife: "Almoxarife (Cel)" };
@@ -223,10 +224,10 @@ function Shell({ perfil, onPerfil, abrirLegal }) {
         {aba === "pedidos" && !almox && <Pedidos perfil={perfil} />}
         {aba === "calendario" && !almox && <Calendario perfil={perfil} />}
         {aba === "estoque" && <Estoque perfil={perfil} secao={secAtual} />}
-        {aba === "entregas" && (perfil.papel === "fornecedor" || admin) && <Entregas perfil={perfil} secao={secAtual} />}
+        {aba === "entregas" && (perfil.papel === "fornecedor" || admin) && (secAtual === "resumo" ? <ResumoEntregas /> : <Entregas perfil={perfil} secao={secAtual} />)}
         {aba === "acerto" && perfil.papel === "fornecedor" && <Acerto perfil={perfil} secao={secAtual} />}
         {aba === "materia" && <MateriaPrima perfil={perfil} secao={secAtual} />}
-        {aba === "requisicoes" && perfil.papel === "fornecedor" && <Requisicoes perfil={perfil} />}
+        {aba === "requisicoes" && perfil.papel === "fornecedor" && (secAtual === "resumo" ? <ResumoRequisicoes /> : <Requisicoes perfil={perfil} />)}
         {aba === "fichas" && perfil.papel === "fornecedor" && <FichasTecnicas perfil={perfil} secao={secAtual} />}
         {aba === "carregamento" && perfil.papel === "fornecedor" && <Carregamento perfil={perfil} secao={secAtual} irPara={irSecao} />}
         {aba === "rh" && perfil.papel === "fornecedor" && <Rh perfil={perfil} secao={secAtual} irPara={irSecao} />}
@@ -243,10 +244,10 @@ function Shell({ perfil, onPerfil, abrirLegal }) {
         {aba === "pedidos" && !almox && <Pedidos perfil={perfil} />}
         {aba === "calendario" && !almox && <Calendario perfil={perfil} />}
         {aba === "estoque" && <Estoque perfil={perfil} secao={secAtual} />}
-        {aba === "entregas" && (perfil.papel === "fornecedor" || admin) && <Entregas perfil={perfil} secao={secAtual} />}
+        {aba === "entregas" && (perfil.papel === "fornecedor" || admin) && (secAtual === "resumo" ? <ResumoEntregas /> : <Entregas perfil={perfil} secao={secAtual} />)}
         {aba === "acerto" && perfil.papel === "fornecedor" && <Acerto perfil={perfil} secao={secAtual} />}
         {aba === "materia" && <MateriaPrima perfil={perfil} secao={secAtual} />}
-        {aba === "requisicoes" && perfil.papel === "fornecedor" && <Requisicoes perfil={perfil} />}
+        {aba === "requisicoes" && perfil.papel === "fornecedor" && (secAtual === "resumo" ? <ResumoRequisicoes /> : <Requisicoes perfil={perfil} />)}
         {aba === "fichas" && perfil.papel === "fornecedor" && <FichasTecnicas perfil={perfil} secao={secAtual} />}
         {aba === "carregamento" && perfil.papel === "fornecedor" && <Carregamento perfil={perfil} secao={secAtual} irPara={irSecao} />}
         {aba === "rh" && perfil.papel === "fornecedor" && <Rh perfil={perfil} secao={secAtual} irPara={irSecao} />}
