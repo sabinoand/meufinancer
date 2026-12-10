@@ -11,7 +11,7 @@ const unTot = (ls) => [...ls.reduce((m, l) => m.set(l.un, (m.get(l.un) || 0) + l
 
 // Quanto material vai ser gasto pelos pedidos informados (só o que ainda falta receber), pela composição de cada produto.
 export default function MaterialPedidos({ titulo, pedidos, itens, cadeiras, cores, onClose }) {
-  const [d, setD] = useState(null); const [erro, setErro] = useState(""); const [copiado, setCopiado] = useState(false);
+  const [d, setD] = useState(null); const [erro, setErro] = useState(""); const [copiado, setCopiado] = useState(false); const [sel, setSel] = useState(null);
   useEffect(() => { (async () => {
     const rs = await Promise.all([
       supabase.from("fichas").select("*"), supabase.from("ficha_pecas").select("*"), supabase.from("ficha_peca_tecidos").select("*"),
@@ -51,6 +51,12 @@ export default function MaterialPedidos({ titulo, pedidos, itens, cadeiras, core
     return { total, porPedido };
   }, [d, pedidos, itens, cadeiras, cores]);
 
+  const kOut = (l) => l.rotulo + "|" + l.un;
+  const opcoes = calc ? [...(calc.total.tecidos.length ? [{ k: "__tec", n: "Tecidos" }] : []), ...calc.total.outros.map(l => ({ k: kOut(l), n: l.rotulo }))] : [];
+  const on = (k) => !sel || sel.has(k);
+  const fil = (r) => ({ ...r, tecidos: on("__tec") ? r.tecidos : [], outros: r.outros.filter(l => on(kOut(l))) });
+  const vis = calc && { total: fil(calc.total), porPedido: calc.porPedido.map(x => ({ p: x.p, r: fil(x.r) })).filter(x => x.r.tecidos.length || x.r.outros.length || x.r.semFicha.length) };
+  const alterna = (k) => { const n = new Set(sel || []); n.has(k) ? n.delete(k) : n.add(k); setSel(n.size ? n : null); };
   const prod = (r) => r.produtos.map(([n, q]) => `${q} ${n}`).join(", ") || "nada pendente";
   const cab = (r) => `${r.caixas} caixas${r.cadeirasUn ? ` (${r.cadeirasUn} cadeiras)` : ""}`;
   const dataPed = (p) => p.data_entrega ? ` · entrega ${fmtData(p.data_entrega)}` : "";
@@ -67,8 +73,8 @@ export default function MaterialPedidos({ titulo, pedidos, itens, cadeiras, core
   const texto = () => {
     if (!calc) return "";
     const p = [`*${titulo}*`, fmtData(hoje()), ""];
-    calc.porPedido.forEach(({ p: ped, r }) => { p.push(`*PEDIDO #${ped.numero}*${dataPed(ped)}`, `${cab(r)}: ${prod(r)}`, ...bloco(r, false), ""); });
-    p.push(calc.porPedido.length ? "*TOTAL GERAL*" : "", `${cab(calc.total)}: ${prod(calc.total)}`, ...bloco(calc.total, true));
+    vis.porPedido.forEach(({ p: ped, r }) => { p.push(`*PEDIDO #${ped.numero}*${dataPed(ped)}`, `${cab(r)}: ${prod(r)}`, ...bloco(r, false), ""); });
+    p.push(vis.porPedido.length ? "*TOTAL GERAL*" : "", `${cab(vis.total)}: ${prod(vis.total)}`, ...bloco(vis.total, true));
     return p.filter((x, i, a) => !(x === "" && (a[i - 1] === "" || i === 0))).join("\n");
   };
   const whats = () => window.open("https://wa.me/?text=" + encodeURIComponent(texto()), "_blank", "noopener");
@@ -81,8 +87,8 @@ export default function MaterialPedidos({ titulo, pedidos, itens, cadeiras, core
     const sec = (r, est) => tb("Tecidos — " + unTot(r.tecidos), r.tecidos, "Tecido", est) + tb("Outros materiais", r.outros, "Material", est) + (r.semFicha.length ? `<p><b>Sem composição cadastrada:</b> ${esc(r.semFicha.join(", "))}</p>` : "");
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>@page{size:A4;margin:12mm}body{font-family:Arial,sans-serif;font-size:12px;color:#111}h1{font-size:18px;margin:0}h2{font-size:15px;margin:18px 0 2px;border-bottom:2px solid #111;padding-bottom:2px}h3{font-size:13px;margin:8px 0 3px}p{margin:3px 0}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:3px 6px;text-align:left}th{background:#eee}.n{text-align:right;white-space:nowrap}.f{color:#b91c1c;font-weight:700}tr{break-inside:avoid}.bk{break-inside:avoid}</style></head><body>
     <h1>${esc(titulo)}</h1><p>${fmtData(hoje())}</p>
-    ${calc.porPedido.map(({ p, r }) => `<div class="bk"><h2>Pedido #${p.numero}${esc(dataPed(p))}</h2><p>${cab(r)}: ${esc(prod(r))}</p>${sec(r, false)}</div>`).join("")}
-    <div class="bk"><h2>${calc.porPedido.length ? "Total geral" : "Material necessário"}</h2><p>${cab(calc.total)}: ${esc(prod(calc.total))}</p>${sec(calc.total, true)}</div></body></html>`;
+    ${vis.porPedido.map(({ p, r }) => `<div class="bk"><h2>Pedido #${p.numero}${esc(dataPed(p))}</h2><p>${cab(r)}: ${esc(prod(r))}</p>${sec(r, false)}</div>`).join("")}
+    <div class="bk"><h2>${vis.porPedido.length ? "Total geral" : "Material necessário"}</h2><p>${cab(vis.total)}: ${esc(prod(vis.total))}</p>${sec(vis.total, true)}</div></body></html>`;
     const fr = document.createElement("iframe"); fr.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0"; document.body.appendChild(fr);
     fr.contentDocument.open(); fr.contentDocument.write(html); fr.contentDocument.close();
     setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } finally { setTimeout(() => fr.remove(), 60000); } }, 300);
@@ -109,18 +115,24 @@ export default function MaterialPedidos({ titulo, pedidos, itens, cadeiras, core
         <button type="button" className="btn sm" onClick={imprimir}><Printer size={14} /> Imprimir</button>
         <button type="button" className="btn sm" onClick={copiar}><Copy size={14} /> {copiado ? "Copiado!" : "Copiar texto"}</button>
       </div>}
+      {calc && opcoes.length > 1 && <div style={{ marginBottom: 10 }}>
+        <div style={{ fontSize: 12, color: "#6b7385", marginBottom: 4 }}>Toque no material que quer ver (pode marcar vários):</div>
+        <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+          <button type="button" className={"btn sm" + (!sel ? " primary" : "")} onClick={() => setSel(null)}>Todos</button>
+          {opcoes.map(o => <button key={o.k} type="button" className={"btn sm" + (on(o.k) && sel ? " primary" : "")} onClick={() => alterna(o.k)} aria-pressed={on(o.k)}>{o.n}</button>)}
+        </div></div>}
       {!calc ? <p>Calculando…</p> : <>
-        {calc.porPedido.map(({ p, r }) => (
+        {vis.porPedido.map(({ p, r }) => (
           <div key={p.id} className="mp-ped">
             <h3>Pedido #{p.numero}<span style={{ fontWeight: 400, color: "#6b7385", fontSize: 13 }}>{dataPed(p)}</span></h3>
             <div style={{ fontSize: 13, color: "#475569" }}>{cab(r)}: {prod(r)}</div>
             {conteudo(r, false)}
           </div>))}
-        <div className={calc.porPedido.length ? "mp-ped" : ""} style={calc.porPedido.length ? { background: "#f8f9fc" } : undefined}>
-          <h3>{calc.porPedido.length ? "Total geral" : "Material necessário"}</h3>
-          <div style={{ fontSize: 13, color: "#475569" }}>{cab(calc.total)}: {prod(calc.total)}</div>
-          {conteudo(calc.total, true)}
-          {!calc.total.tecidos.length && !calc.total.outros.length && !calc.total.semFicha.length && <p>Nenhum material a calcular para estes pedidos.</p>}
+        <div className={vis.porPedido.length ? "mp-ped" : ""} style={vis.porPedido.length ? { background: "#f8f9fc" } : undefined}>
+          <h3>{vis.porPedido.length ? "Total geral" : "Material necessário"}</h3>
+          <div style={{ fontSize: 13, color: "#475569" }}>{cab(vis.total)}: {prod(vis.total)}</div>
+          {conteudo(vis.total, true)}
+          {!vis.total.tecidos.length && !vis.total.outros.length && !vis.total.semFicha.length && <p>Nenhum material a calcular para estes pedidos.</p>}
         </div>
       </>}
     </Modal>
