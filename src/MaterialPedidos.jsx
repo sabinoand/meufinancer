@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo } from "react";
 import { supabase } from "./supabaseClient.js";
-import { Modal } from "./rhLib.jsx";
+import { Modal, hoje, fmtData } from "./rhLib.jsx";
+import { Printer, MessageCircle, Copy } from "lucide-react";
 
 const num = (n) => Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
 const reNum = (n) => new RegExp(`(^|\\D)${String(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\D|$)`);
@@ -57,10 +58,40 @@ export default function MaterialPedidos({ titulo, pedidos, itens, cadeiras, core
   const css = `.mp-t{width:100%;border-collapse:collapse;margin:6px 0 14px}.mp-t th,.mp-t td{padding:7px 8px;border-bottom:1px solid #eceef3;text-align:left;font-size:14px}.mp-t th{font-size:12px;color:#6b7385}.mp-t .n{text-align:right;white-space:nowrap}`;
   const unTot = (ls) => [...ls.reduce((m, l) => m.set(l.un, (m.get(l.un) || 0) + l.nec), new Map())].map(([u, v]) => `${num(v)} ${u}`).join(" + ");
 
+  const [copiado, setCopiado] = useState(false);
+  const linhaTxt = (l) => `• ${l.rotulo}: ${num(l.nec)} ${l.un}` + (l.falta == null ? "" : l.falta > 0 ? ` (estoque ${num(l.saldo)}, FALTA ${num(l.falta)})` : " (estoque ok)");
+  const texto = () => {
+    if (!res) return "";
+    const p = [`*${titulo}*`, `${fmtData(hoje())}`, `${res.caixas} caixas${res.cadeirasUn ? ` (${res.cadeirasUn} cadeiras)` : ""}: ${res.produtos.map(([n, q]) => `${q} ${n}`).join(", ")}`, ""];
+    if (res.tecidos.length) p.push(`*TECIDOS* (total ${unTot(res.tecidos)})`, ...res.tecidos.map(linhaTxt), "");
+    if (res.outros.length) p.push("*OUTROS MATERIAIS*", ...res.outros.map(linhaTxt));
+    if (res.semFicha.length) p.push("", `Sem composição cadastrada: ${res.semFicha.join(", ")}`);
+    return p.join("\n");
+  };
+  const whats = () => window.open("https://wa.me/?text=" + encodeURIComponent(texto()), "_blank", "noopener");
+  const copiar = async () => { try { await navigator.clipboard.writeText(texto()); setCopiado(true); setTimeout(() => setCopiado(false), 2000); } catch { setErro("Não consegui copiar."); } };
+  const esc = (x) => String(x ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  function imprimir() {
+    const lin = (ls) => ls.map(l => `<tr><td>${esc(l.rotulo)}</td><td class="n"><b>${num(l.nec)}</b> ${esc(l.un)}</td><td class="n">${l.saldo == null ? "não vinculado" : num(l.saldo) + " " + esc(l.un)}</td><td class="n ${l.falta > 0 ? "f" : ""}">${l.falta == null ? "—" : l.falta > 0 ? num(l.falta) + " " + esc(l.un) : "ok"}</td></tr>`).join("");
+    const tb = (t, ls, h) => ls.length ? `<h2>${t}</h2><table><thead><tr><th>${h}</th><th class="n">Vai gastar</th><th class="n">Em estoque</th><th class="n">Falta</th></tr></thead><tbody>${lin(ls)}</tbody></table>` : "";
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>@page{size:A4;margin:12mm}body{font-family:Arial,sans-serif;font-size:12px;color:#111}h1{font-size:18px;margin:0}h2{font-size:14px;margin:16px 0 4px}p{margin:4px 0}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:4px 6px;text-align:left}th{background:#eee}.n{text-align:right;white-space:nowrap}.f{color:#b91c1c;font-weight:700}tr{break-inside:avoid}</style></head><body>
+    <h1>${esc(titulo)}</h1><p>${fmtData(hoje())} · ${res.caixas} caixas${res.cadeirasUn ? ` (${res.cadeirasUn} cadeiras)` : ""}: ${esc(res.produtos.map(([n, q]) => `${q} ${n}`).join(", "))}</p>
+    ${tb("Tecidos — total " + unTot(res.tecidos), res.tecidos, "Tecido")}${tb("Outros materiais", res.outros, "Material")}
+    ${res.semFicha.length ? `<p><b>Sem composição cadastrada:</b> ${esc(res.semFicha.join(", "))}</p>` : ""}</body></html>`;
+    const fr = document.createElement("iframe"); fr.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0"; document.body.appendChild(fr);
+    fr.contentDocument.open(); fr.contentDocument.write(html); fr.contentDocument.close();
+    setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } finally { setTimeout(() => fr.remove(), 60000); } }, 300);
+  }
+
   return (
     <Modal titulo={titulo} onClose={onClose}>
       <style>{css}</style>
       {erro && <div className="err">{erro}</div>}
+      {res && <div className="row" style={{ marginBottom: 8 }}>
+        <button type="button" className="btn primary sm" onClick={whats}><MessageCircle size={14} /> Enviar no WhatsApp</button>
+        <button type="button" className="btn sm" onClick={imprimir}><Printer size={14} /> Imprimir</button>
+        <button type="button" className="btn sm" onClick={copiar}><Copy size={14} /> {copiado ? "Copiado!" : "Copiar texto"}</button>
+      </div>}
       {!res ? <p>Calculando…</p> : <>
         <p style={{ margin: 0 }}><b>{res.caixas}</b> caixas{res.cadeirasUn ? ` (${res.cadeirasUn} cadeiras)` : ""} ainda a produzir: {res.produtos.map(([n, q]) => `${q} ${n}`).join(" · ") || "nada pendente"}.</p>
         {res.semFicha.length > 0 && <div className="err" style={{ margin: "8px 0" }}>Sem composição cadastrada (não entram na conta): {res.semFicha.join(", ")}. Cadastre em Produtos.</div>}
