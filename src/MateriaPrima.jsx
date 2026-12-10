@@ -4,6 +4,7 @@ import { supabase } from "./supabaseClient.js";
 
 const UNIDADES = ["un", "m", "m²", "kg", "g", "L", "mL", "rolo", "pacote", "caixa", "par", "folha", "metro linear"];
 import { brlP as brl, verValores } from "./permissoes.js";
+import { BotaoHistorico } from "./HistoricoPrecos.jsx";
 const qtd = (n) => Number(n || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 const fmtData = (s) => s ? s.split("-").reverse().join("/") : "";
 const hojeIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -177,7 +178,7 @@ export default function MateriaPrima({ perfil, secao }) {
       <style>{css}</style>
       <div className="row" style={{ justifyContent: "space-between" }}>
         <div><h2 style={{ margin: 0 }}>Estoque de matéria-prima</h2><div className="muted">Itens, unidade de medida, valor e movimentações</div></div>
-        {!admin && <div className="row"><button className="btn" onClick={() => abrirGrupo(null)}><FolderPlus size={14} /> Novo grupo</button><button className="btn primary" onClick={() => abrirItem(null)}><Plus size={14} /> Novo item</button></div>}
+        {!admin && <div className="row"><BotaoHistorico tipo="material" /><button className="btn" onClick={() => abrirGrupo(null)}><FolderPlus size={14} /> Novo grupo</button><button className="btn primary" onClick={() => abrirItem(null)}><Plus size={14} /> Novo item</button></div>}
       </div>
       
       {erro && !modal && <div className="err" style={{ marginBottom: 10 }}>{erro}</div>}

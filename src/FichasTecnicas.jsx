@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import { Plus, Pencil, Trash2, Printer, ArrowLeft, Copy, Check, AlertTriangle } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
 import { verValores, moeda } from "./permissoes.js";
+import { BotaoHistorico } from "./HistoricoPrecos.jsx";
 
 const num = (v) => parseFloat(String(v).replace(",", "."));
 const qtd = (n) => Number(n || 0).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
@@ -434,7 +435,7 @@ export default function FichasTecnicas({ perfil, secao }) {
       <style>{css}</style>
       <h2 style={{ margin: 0 }}>Produtos</h2>
       <div className="muted">Cada produto é uma caixa: nome e tipo (2 cadeiras, 2 + pé ou 4). O tecido é escolhido no pedido e no estoque. Dentro dele você monta a composição e calcula o material dos pedidos.</div>
-      {!prod && <div style={{ margin: "10px 0" }}><button className="btn primary" onClick={() => setProd({ base: "", tipo: "2", valor: "" })}><Plus size={14} /> Novo produto</button></div>}
+      {!prod && <div style={{ margin: "10px 0" }}><button className="btn primary" onClick={() => setProd({ base: "", tipo: "2", valor: "" })}><Plus size={14} /> Novo produto</button> <BotaoHistorico tipo="caixa" /></div>}
       {prod && <form className="card" style={{ background: "#f7f9ff", margin: "10px 0", display: "grid", gap: 10 }} onSubmit={salvarProduto}>
         <h3 style={{ margin: 0 }}>{prod.id ? "Editar produto" : "Novo produto"}</h3>
         <div><div className="muted" style={{ marginBottom: 4 }}>Tipo da caixa</div>
