@@ -15,15 +15,16 @@ import Rh from "./Rh.jsx";
 import Financeiro from "./Financeiro.jsx";
 import Entregas from "./Entregas.jsx";
 import Acerto from "./Acerto.jsx";
+import MaterialPedidos from "./MaterialPedidos.jsx";
 import { ResumoRequisicoes, ResumoEntregas } from "./Resumos.jsx";
 import Avisos, { Sino, useAvisos, AvisoPopup } from "./Avisos.jsx";
 import { SECOES } from "./secoes.js";
 import { MODULOS, TODOS, definirVerValores, moduloLiberado } from "./permissoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.50.0";
+const VERSION = "0.51.0";
 const NOVIDADES = [
-  "Requisições e Entregas: nova aba para pesquisar quanto foi retirado (metros de tecido, caixas de grampo...) e quantas caixas de cada produto foram entregues, por período.",
+  "Pedidos: botão Material mostra quanto de tecido e de cada material vai gastar, com o estoque e o que falta.",
   "Requisições: dá para lançar material de outro fornecedor (espuma, estrutura), com o valor a acertar com a Cel.",
 ];
 const PAPEIS = { pendente: "Aguardando liberação", admin: "Administrador", cel: "Cel Móveis", fornecedor: "Terceirizada", almoxarife: "Almoxarife (Cel)" };
@@ -595,6 +596,7 @@ function Pedidos({ perfil }) {
   const vazio = { empresa_id: souForn ? perfil.empresa_id : "", data_entrega: "", observacao: "", linhas: [novaLinha()] };
   const [f, setF] = useState(vazio);
   const [aberto, setAberto] = useState(false);
+  const [matPed, setMatPed] = useState(null);
 
   const carregar = useCallback(async () => {
     const [p, i, e, c, co] = await Promise.all([
@@ -672,6 +674,7 @@ function Pedidos({ perfil }) {
             <option value="">Todos</option>
             {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
+          {souForn && <button className="btn" onClick={() => setMatPed({ titulo: "Material de todos os pedidos em aberto", ids: pedidos.filter(p => p.status === "aberto" || p.status === "parcial").map(p => p.id) })}>Material necessário</button>}
           {podeLancar && <button className="btn primary" onClick={() => setAberto(!aberto)}>+ Novo pedido</button>}
         </div>
       </div>
@@ -712,6 +715,7 @@ function Pedidos({ perfil }) {
         </form>
       )}
 
+      {matPed && <MaterialPedidos titulo={matPed.titulo} pedidos={pedidos.filter(p => matPed.ids.includes(p.id))} itens={itens} cadeiras={cadeiras} cores={cores} onClose={() => setMatPed(null)} />}
       {erro && <div className="err" style={{ marginBottom: 10 }}>{erro}</div>}
       {!visiveis.length && <p className="muted">Nenhum pedido{podeLancar ? " ainda. Clique em “+ Novo pedido”." : "."}</p>}
       <div style={{ display: "grid", gap: 10 }}>
@@ -734,6 +738,7 @@ function Pedidos({ perfil }) {
               {p.observacao && <div className="muted" style={{ marginTop: 6 }}>Obs.: {p.observacao}</div>}
               {podeLancar && (
                 <div className="row" style={{ marginTop: 8 }}>
+                  {souForn && (p.status === "aberto" || p.status === "parcial") && <button className="btn sm" onClick={() => setMatPed({ titulo: `Material do pedido #${p.numero}`, ids: [p.id] })}>Material</button>}
                   {p.status !== "cancelado" && p.status !== "entregue" && <button className="btn sm" onClick={() => cancelar(p)}>Cancelar</button>}
                   <button className="btn sm" onClick={() => excluir(p)}>Excluir</button>
                 </div>
