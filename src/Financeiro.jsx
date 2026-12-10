@@ -9,6 +9,7 @@ import { Categorias, Resultado, Repeticoes, CampoCategoria, nomeCategoria } from
 import { Movimentacoes, Fluxo, Conciliar, Exportar } from "./FinMais.jsx";
 import { Indicadores, Duplicatas } from "./FinPaineis.jsx";
 import Cheques from "./FinCheques.jsx";
+import Relatorio from "./FinRelatorio.jsx";
 
 const TIPOS_CONTA = { banco: "Banco", caixa: "Dinheiro vivo (caixa)", cheque: "Cheques em mãos", poupanca: "Poupança / reserva", outro: "Outro" };
 const FORMAS = { dinheiro: "Dinheiro", pix: "Pix", cartao: "Cartão", cheque: "Cheque", outro: "Outro" };
@@ -70,6 +71,7 @@ export default function Financeiro({ perfil, secao, irPara }) {
       {sec === "movimentos" && <Movimentacoes {...p} />}
       {sec === "fluxo" && <Fluxo {...p} />}
       {sec === "conciliar" && <Conciliar {...p} />}
+      {sec === "relatorio" && <Relatorio {...p} />}
       {sec === "exportar" && <Exportar {...p} />}
     </div>
   );

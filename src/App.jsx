@@ -22,9 +22,9 @@ import { SECOES } from "./secoes.js";
 import { MODULOS, TODOS, definirVerValores, moduloLiberado } from "./permissoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.53.0";
+const VERSION = "0.54.0";
 const NOVIDADES = [
-  "Histórico de preços: veja quando e quanto mudou o valor da matéria-prima, da caixa e das peças, e quem alterou.",
+  "Financeiro: novo Relatório do período, com tudo que entrou e saiu, gasto por grupo e categoria, por conta, e opção de imprimir, PDF e Excel.",
   "Requisições: dá para lançar material de outro fornecedor (espuma, estrutura), com o valor a acertar com a Cel.",
 ];
 const PAPEIS = { pendente: "Aguardando liberação", admin: "Administrador", cel: "Cel Móveis", fornecedor: "Terceirizada", almoxarife: "Almoxarife (Cel)" };
