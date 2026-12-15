@@ -18,7 +18,6 @@ export function useAvisos(perfil, versao, novidades) {
   const [lista, setLista] = useState([]); const [lidos, setLidos] = useState(new Set()); const [pronto, setPronto] = useState(false);
   const carregar = useCallback(async () => {
     const h = hoje(), amanha = addDias(h, 1), out = [];
-    out.push({ chave: `v:${versao}`, tipo: "novidade", titulo: `Novidades da versão ${versao}`, itens: nov.current, quando: h, ir: null });
     try {
       if (perfil.papel === "fornecedor" || perfil.papel === "almoxarife") {
         const desde = addDias(h, -21) + "T00:00:00";
@@ -57,8 +56,12 @@ export function useAvisos(perfil, versao, novidades) {
     setLidos(s => new Set([...s, ...novas]));
     await supabase.from("avisos_lidos").upsert(novas.map(chave => ({ chave })), { onConflict: "user_id,chave" });
   };
-  const naoLidos = lista.filter(a => !lidos.has(a.chave)).length;
-  return { lista, lidos, naoLidos, marcar, pronto, recarregar: carregar };
+  const desmarcar = async (chaves) => {
+    setLidos(s => { const n = new Set(s); chaves.forEach(c => n.delete(c)); return n; });
+    await supabase.from("avisos_lidos").delete().in("chave", chaves);
+  };
+  const naoLidos = lista.filter(a => a.tipo !== "novidade" && !lidos.has(a.chave)).length;
+  return { lista, lidos, naoLidos, marcar, desmarcar, pronto, recarregar: carregar };
 }
 
 const css = `.sino{position:relative;background:rgba(255,255,255,.08);border:0;color:#dbe6ff;border-radius:8px;width:36px;height:34px;display:grid;place-items:center;cursor:pointer}.sino:hover{background:rgba(255,255,255,.16)}

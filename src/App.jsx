@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { Home, Building2, Users, LogOut, Clock, Hourglass, ClipboardList, CalendarDays, Package, Layers, FileText, Warehouse, PackagePlus, Bell, Ruler, Truck, UserCheck, Search, ChevronRight, ShieldCheck, Wallet, FileSignature, Scale } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
 import Auth from "./Auth.jsx";
@@ -17,13 +17,17 @@ import Entregas from "./Entregas.jsx";
 import Acerto from "./Acerto.jsx";
 import MaterialPedidos from "./MaterialPedidos.jsx";
 import { ResumoRequisicoes, ResumoEntregas } from "./Resumos.jsx";
-import Avisos, { Sino, useAvisos, AvisoPopup } from "./Avisos.jsx";
+import Avisos, { Sino, useAvisos } from "./Avisos.jsx";
+import { BotaoNovidades, Novidades, Notificacoes, naoLidasNov } from "./Central.jsx";
 import { SECOES } from "./secoes.js";
 import { MODULOS, TODOS, definirVerValores, moduloLiberado } from "./permissoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.54.0";
+const VERSION = "0.55.2";
 const NOVIDADES = [
+  "Você mesmo marca as caixas como entregues nos pedidos (sem depender da Cel).",
+  "Entregas agora abatem as caixas dos pedidos, e cada pedido mostra quantas caixas já estão prontas e quantas faltam ficar prontas.",
+  "Novidades em janela própria (com filtro por período e marcar como lida) e notificações em painel ao lado.",
   "Financeiro: novo Relatório do período, com tudo que entrou e saiu, gasto por grupo e categoria, por conta, e opção de imprimir, PDF e Excel.",
   "Requisições: dá para lançar material de outro fornecedor (espuma, estrutura), com o valor a acertar com a Cel.",
 ];
@@ -157,12 +161,9 @@ function Bloqueio({ titulo, texto }) {
 function Shell({ perfil, onPerfil, abrirLegal }) {
   const admin = perfil.papel === "admin";
   const [aba, setAba] = useState("inicio");
-  const [novidades, setNovidades] = useState(perfil.ultima_versao_vista !== VERSION);
-
-  async function fechar() {
-    setNovidades(false);
-    await supabase.rpc("marcar_versao_vista", { v: VERSION });
-  }
+  const [novOpen, setNovOpen] = useState(false);
+  const [notOpen, setNotOpen] = useState(false);
+  const autoFeito = useRef(false);
 
   const almox = perfil.papel === "almoxarife";
   const [empMods, setEmpMods] = useState(null);
@@ -202,6 +203,15 @@ function Shell({ perfil, onPerfil, abrirLegal }) {
   const irSecao = (k) => setSecs(o => ({ ...o, [aba]: k }));
   const avisos = useAvisos(perfil, VERSION, NOVIDADES);
   const irAviso = (a, k) => { if (k) setSecs(o => ({ ...o, [a]: k })); setAba(a); };
+  const nNov = naoLidasNov(perfil, avisos.lidos);
+  const urgentes = avisos.lista.filter(a => a.tipo !== "novidade" && (a.nivel === "urgente" || a.nivel === "aviso" || a.tipo === "retirada") && !avisos.lidos.has(a.chave)).length;
+  // ao entrar: abre as novidades não lidas; se não houver, abre o painel de notificações quando há algo importante
+  useEffect(() => {
+    if (!avisos.pronto || autoFeito.current) return;
+    autoFeito.current = true;
+    if (nNov > 0) setNovOpen(true); else if (urgentes > 0) setNotOpen(true);
+  }, [avisos.pronto, nNov, urgentes]);
+  const fecharNov = () => { setNovOpen(false); if (urgentes > 0) setNotOpen(true); };
 
   return (
     <div className="app">
@@ -209,7 +219,8 @@ function Shell({ perfil, onPerfil, abrirLegal }) {
         <button className="brandbtn" onClick={() => setAba("inicio")} aria-label="GestCel — voltar aos módulos"><Estrela />GestCel</button>
         {aba !== "inicio" && <div className="crumb"><button onClick={() => setAba("inicio")}>Módulos</button><ChevronRight size={14} /><b>{atual ? atual.nome : aba === "avisos" ? "Avisos" : "Minha conta"}</b></div>}
         <div className="grow" />
-        <Sino naoLidos={avisos.naoLidos} onClick={() => setAba("avisos")} />
+        <BotaoNovidades n={nNov} onClick={() => setNovOpen(true)} />
+        <Sino naoLidos={avisos.naoLidos} onClick={() => setNotOpen(true)} />
         <button className="avatarbtn" onClick={() => setAba("conta")} aria-label="Minha conta e privacidade"><span className="avatar">{(perfil.nome || "?").trim()[0].toUpperCase()}</span><span className="nome">{perfil.nome}</span></button>
         <button className="sair" onClick={() => supabase.auth.signOut()}><LogOut size={15} />Sair</button>
       </header>
@@ -260,16 +271,10 @@ function Shell({ perfil, onPerfil, abrirLegal }) {
         {aba === "privacidade" && admin && <PedidosPrivacidade />}
         {aba === "conta" && <MinhaConta perfil={perfil} abrir={abrirLegal} />}
         {aba === "avisos" && <Avisos avisos={avisos} ir={irAviso} />}
-        <AvisoPopup avisos={avisos} ir={irAviso} />
       </main>)}
       <RodapeLegal abrir={abrirLegal} />
-      {novidades && (
-        <div className="modal-bg"><div className="card modal">
-          <h2>Novidades (v{VERSION})</h2>
-          <ul>{NOVIDADES.map(n => <li key={n}>{n}</li>)}</ul>
-          <button className="btn primary" onClick={fechar}>Entendi</button>
-        </div></div>
-      )}
+      {novOpen && <Novidades perfil={perfil} avisos={avisos} fechar={fecharNov} />}
+      {notOpen && <Notificacoes avisos={avisos} ir={irAviso} fechar={() => setNotOpen(false)} />}
     </div>
   );
 }
@@ -597,8 +602,10 @@ function Pedidos({ perfil }) {
   const [f, setF] = useState(vazio);
   const [aberto, setAberto] = useState(false);
   const [matPed, setMatPed] = useState(null);
+  const [saldos, setSaldos] = useState([]);
 
   const carregar = useCallback(async () => {
+    if (souForn) supabase.from("estoque_saldo").select("cadeira_id,cor_id,saldo").then(({ data }) => setSaldos(data || []));
     const [p, i, e, c, co] = await Promise.all([
       supabase.from("pedidos").select("*").order("data_entrega").order("numero"),
       supabase.from("pedido_itens").select("*").order("created_at"),
@@ -609,9 +616,28 @@ function Pedidos({ perfil }) {
     const er = [p, i, e, c, co].find(r => r.error);
     if (er) return setErro(er.error.message);
     setPedidos(p.data); setItens(i.data); setEmpresas(e.data); setCadeiras(c.data); setCores(co.data);
-  }, []);
+  }, [souForn]);
   useEffect(() => { carregar(); }, [carregar]);
 
+  // caixas já prontas no estoque, distribuídas pelos pedidos abertos (entrega mais antiga primeiro)
+  const prontas = useMemo(() => {
+    const disp = new Map(saldos.map(x => [x.cadeira_id + "|" + x.cor_id, Math.max(0, x.saldo)])), r = {};
+    const ab = itens.map(i => ({ i, p: pedidos.find(x => x.id === i.pedido_id) })).filter(x => x.p && (x.p.status === "aberto" || x.p.status === "parcial"))
+      .sort((a, b) => a.p.data_entrega.localeCompare(b.p.data_entrega) || a.p.numero - b.p.numero);
+    for (const { i } of ab) { const k = i.cadeira_id + "|" + i.cor_id, falta = i.caixas - i.caixas_recebidas, d = disp.get(k) || 0, q = Math.min(falta, d); disp.set(k, d - q); r[i.id] = { falta, prontas: q, produzir: falta - q }; }
+    return r;
+  }, [saldos, itens, pedidos]);
+
+  async function entregarTudo(p) {
+    const its = itens.filter(i => i.pedido_id === p.id && i.caixas > i.caixas_recebidas);
+    const n = its.reduce((a, i) => a + i.caixas - i.caixas_recebidas, 0);
+    if (!confirm(`Marcar o pedido #${p.numero} como entregue? Serão ${n} caixas dadas como entregues (o estoque não muda).`)) return;
+    for (const i of its) {
+      const { error } = await supabase.rpc("registrar_recebimento", { p_item: i.id, p_caixas: i.caixas - i.caixas_recebidas, p_data: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10), p_obs: "Marcado como entregue" });
+      if (error) { setErro(error.message); break; }
+    }
+    carregar();
+  }
   const nomeEmpresa = (id) => empresas.find(e => e.id === id)?.nome || "—";
   const nomeCadeira = (id) => cadeiras.find(c => c.id === id)?.nome || "—";
 
@@ -729,15 +755,16 @@ function Pedidos({ perfil }) {
                 <strong>Pedido #{p.numero}{!souForn && podeLancar && ` — ${nomeEmpresa(p.empresa_id)}`}</strong>
                 <span className={"badge " + (p.status === "entregue" ? "ok" : p.status === "cancelado" ? "off" : "")}>{STATUS[p.status]}</span>
               </div>
-              <div className="muted">Entrega: {fmtData(p.data_entrega)} {atrasado(p) && <span className="badge off">Atrasado</span>} · {rec}/{total} caixas recebidas</div>
+              <div className="muted">Entrega: {fmtData(p.data_entrega)} {atrasado(p) && <span className="badge off">Atrasado</span>} · {rec}/{total} caixas entregues</div>
               <table style={{ marginTop: 8 }}><tbody>
                 {its.map(i => (
-                  <tr key={i.id}><td>{nomeCadeira(i.cadeira_id)}</td><td>{corTxt(cores.find(c => c.id === i.cor_id))}</td><td>{i.caixas} cx{cadeiras.find(c => c.id === i.cadeira_id)?.qtd_cadeiras ? ` · ${i.caixas * cadeiras.find(c => c.id === i.cadeira_id).qtd_cadeiras} cadeiras` : ""}</td></tr>
+                  <tr key={i.id}><td>{nomeCadeira(i.cadeira_id)}</td><td>{corTxt(cores.find(c => c.id === i.cor_id))}</td><td>{i.caixas} cx{cadeiras.find(c => c.id === i.cadeira_id)?.qtd_cadeiras ? ` · ${i.caixas * cadeiras.find(c => c.id === i.cadeira_id).qtd_cadeiras} cadeiras` : ""}</td>{souForn && (() => { const x = prontas[i.id]; return <td style={{ textAlign: "right", fontSize: 13 }}>{!x ? (i.caixas_recebidas >= i.caixas ? <span className="muted">Entregue</span> : null) : <><span className="muted">{i.caixas_recebidas} entregues · </span><b style={{ color: "#0f9d6b" }}>{x.prontas} prontas</b><span className="muted"> · </span><b style={{ color: x.produzir > 0 ? "#b42318" : "#0f9d6b" }}>{x.produzir > 0 ? `faltam ${x.produzir} ficar prontas` : "tudo pronto"}</b></>}</td>; })()}</tr>
                 ))}
               </tbody></table>
               {p.observacao && <div className="muted" style={{ marginTop: 6 }}>Obs.: {p.observacao}</div>}
               {podeLancar && (
                 <div className="row" style={{ marginTop: 8 }}>
+                  {souForn && (p.status === "aberto" || p.status === "parcial") && <button className="btn sm primary" onClick={() => entregarTudo(p)}>Marcar como entregue</button>}
                   {souForn && (p.status === "aberto" || p.status === "parcial") && <button className="btn sm" onClick={() => setMatPed({ titulo: `Material do pedido #${p.numero}`, ids: [p.id] })}>Material</button>}
                   {p.status !== "cancelado" && p.status !== "entregue" && <button className="btn sm" onClick={() => cancelar(p)}>Cancelar</button>}
                   <button className="btn sm" onClick={() => excluir(p)}>Excluir</button>

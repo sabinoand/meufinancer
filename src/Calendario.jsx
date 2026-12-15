@@ -53,7 +53,8 @@ const css = `
 `;
 
 export default function Calendario({ perfil }) {
-  const podeReceber = perfil.papel === "admin" || perfil.papel === "cel";
+  const podeReceber = perfil.papel === "admin" || perfil.papel === "cel" || perfil.papel === "fornecedor";
+  const multi = perfil.papel !== "fornecedor";
   const hoje = new Date();
   const [modo, setModo] = useState("mes");
   const [ref, setRef] = useState(new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate()));
@@ -135,7 +136,7 @@ export default function Calendario({ perfil }) {
         {atrasados > 0 && <span className="badge off"><AlertTriangle size={11} /> {atrasados} atrasado{atrasados > 1 ? "s" : ""}</span>}
       </div>
 
-      {podeReceber && empresas.length > 0 && (
+      {multi && empresas.length > 0 && (
         <div className="chips">
           <button className={"chip" + (!filtro ? " on" : "")} onClick={() => setFiltro("")}>Todos</button>
           {empresas.map(e => <button key={e.id} className={"chip" + (filtro === e.id ? " on" : "")} onClick={() => setFiltro(e.id)}>{e.nome}</button>)}
@@ -157,7 +158,7 @@ export default function Calendario({ perfil }) {
               <div className={"dnum" + (k === hojeIso() ? " hoje" : "")}>{d.getDate()}</div>
               {lista.slice(0, limite).map(p => (
                 <div key={p.id} className={"ev " + visual(p)} title={`${nomeEmp(p.empresa_id)} #${p.numero}`}>
-                  {podeReceber ? nomeEmp(p.empresa_id) : "Pedido"} #{p.numero} · {caixasDe(p)} cx
+                  {multi ? nomeEmp(p.empresa_id) : "Pedido"} #{p.numero} · {caixasDe(p)} cx
                 </div>
               ))}
               {lista.length > limite && <div className="mais">+{lista.length - limite} mais — clique para ver</div>}
@@ -176,7 +177,7 @@ export default function Calendario({ perfil }) {
             </div>
             {!(porDia[dia] || []).length && <p className="muted">Nenhum pedido com entrega neste dia.</p>}
             {(porDia[dia] || []).map(p => (
-              <PedidoCard key={p.id} p={p} podeReceber={podeReceber} nomeEmp={nomeEmp}
+              <PedidoCard key={p.id} p={p} podeReceber={podeReceber} multi={multi} nomeEmp={nomeEmp}
                 itens={itens.filter(i => i.pedido_id === p.id)} recs={recs} cadeiras={cadeiras} cores={cores}
                 onMudou={carregar} setErro={setErro} />
             ))}
@@ -187,7 +188,7 @@ export default function Calendario({ perfil }) {
   );
 }
 
-function PedidoCard({ p, podeReceber, nomeEmp, itens, recs, cadeiras, cores, onMudou, setErro }) {
+function PedidoCard({ p, podeReceber, multi, nomeEmp, itens, recs, cadeiras, cores, onMudou, setErro }) {
   const [msg, setMsg] = useState("");
   const [novaData, setNovaData] = useState("");
   const v = visual(p);
@@ -208,7 +209,7 @@ function PedidoCard({ p, podeReceber, nomeEmp, itens, recs, cadeiras, cores, onM
   return (
     <div className="ped">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <strong>#{p.numero}{podeReceber && ` — ${nomeEmp(p.empresa_id)}`}</strong>
+        <strong>#{p.numero}{multi && ` — ${nomeEmp(p.empresa_id)}`}</strong>
         <span className={"badge " + (v === "entregue" ? "ok" : v === "atrasado" || v === "cancelado" ? "off" : "")}>{NOMES[v]}</span>
       </div>
       {p.observacao && <div className="muted">Obs.: {p.observacao}</div>}
@@ -219,7 +220,7 @@ function PedidoCard({ p, podeReceber, nomeEmp, itens, recs, cadeiras, cores, onM
           recs={recs.filter(r => r.item_id === i.id)} chamar={chamar} />
       ))}
       {msg && <div className="err" style={{ marginTop: 8 }}>{msg}</div>}
-      {podeReceber && p.status !== "cancelado" && p.status !== "entregue" && (
+      {multi && p.status !== "cancelado" && p.status !== "entregue" && (
         <div className="mini">
           <span className="muted">Nova data de entrega:</span>
           <input type="date" style={{ width: 140 }} value={novaData} onChange={e => setNovaData(e.target.value)} />
@@ -243,7 +244,7 @@ function ItemLinha({ i, p, podeReceber, cadeira, cor, recs, chamar }) {
       </div>
       {recs.map(r => (
         <div key={r.id} className="muted" style={{ fontSize: 12 }}>
-          ✔ {fmtData(r.data_recebimento)}: chegaram {r.caixas} cx{r.observacao ? ` — ${r.observacao}` : ""}
+          ✔ {fmtData(r.data_recebimento)}: entregues {r.caixas} cx{r.observacao ? ` — ${r.observacao}` : ""}
           {podeReceber && <button className="link" style={{ fontSize: 12, marginLeft: 6 }} onClick={() => confirm("Desfazer este recebimento?") && chamar("desfazer_recebimento", { p_id: r.id })}>desfazer</button>}
         </div>
       ))}
@@ -254,7 +255,7 @@ function ItemLinha({ i, p, podeReceber, cadeira, cor, recs, chamar }) {
           <button className="btn sm primary" onClick={async () => {
             await chamar("registrar_recebimento", { p_item: i.id, p_caixas: parseInt(qtd, 10), p_data: data, p_obs: null });
             setQtd("");
-          }}>Registrar chegada</button>
+          }}>Registrar entrega</button>
         </div>
       )}
     </div>
