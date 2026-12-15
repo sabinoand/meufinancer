@@ -23,8 +23,9 @@ import { SECOES } from "./secoes.js";
 import { MODULOS, TODOS, definirVerValores, moduloLiberado } from "./permissoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.55.2";
+const VERSION = "0.56.0";
 const NOVIDADES = [
+  "Requisições: novo botão Devolução (para a Cel ou outro fornecedor), que entra como crédito e desconta no Acerto.",
   "Você mesmo marca as caixas como entregues nos pedidos (sem depender da Cel).",
   "Entregas agora abatem as caixas dos pedidos, e cada pedido mostra quantas caixas já estão prontas e quantas faltam ficar prontas.",
   "Novidades em janela própria (com filtro por período e marcar como lida) e notificações em painel ao lado.",

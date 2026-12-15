@@ -55,7 +55,7 @@ export function imprimirAcerto(d) {
   const grupos = agrupar(reqs);
   const colsR = grupos.map(g => {
     const tot = r2(g.lista.reduce((x, r) => x + totalReq(itensR.filter(i => i.requisicao_id === r.id)), 0));
-    const lin = g.lista.map(r => { const it = itensR.filter(i => i.requisicao_id === r.id); return `<tr><td>${esc(r.numero)}</td><td>${fmtData(r.data)}</td><td class="n">${moeda(totalReq(it))}</td></tr>`; }).join("");
+    const lin = g.lista.map(r => { const it = itensR.filter(i => i.requisicao_id === r.id); return `<tr><td>${esc(r.numero)}${r.devolucao ? " (dev.)" : ""}</td><td>${fmtData(r.data)}</td><td class="n">${moeda(totalReq(it))}</td></tr>`; }).join("");
     return `<div class="col"><table><thead><tr><th colspan="3">${esc(g.nome)}</th></tr><tr><th>Nº</th><th>Data</th><th class="n">Valor</th></tr></thead><tbody>${lin}</tbody><tfoot><tr><td colspan="2">Total (${g.lista.length})</td><td class="n">${moeda(tot)}</td></tr></tfoot></table></div>`;
   }).join("");
   const linhasE = ents.map(e => { const it = itensE.filter(i => i.entrega_id === e.id); return `<tr><td>${num4(e.numero)}</td><td>${fmtData(e.data)}</td><td>${esc(e.destinatario)}</td><td>${esc(resumoEntrega(it))}</td><td class="n">${moeda(totalEntrega(it))}</td></tr>`; }).join("");
@@ -154,8 +154,9 @@ export default function Acerto({ perfil, secao }) {
     const teSel = r2(entsV.filter(e => selE.has(e.id)).reduce((a, e) => a + totalEntrega(itE(e.id)), 0));
     if (teSel <= 0) return setSug({ erro: "Marque as entregas primeiro (com valor)." });
     const meta = r2(teSel * p / 100);                 // quanto quero receber
-    const lista = [...reqsV].map(r => ({ r, v: totalReq(itR(r.id)) })).sort((a, b) => b.r.data.localeCompare(a.r.data) || String(b.r.created_at).localeCompare(String(a.r.created_at)));
-    const tot = r2(lista.reduce((a, x) => a + x.v, 0));
+    const devSum = r2(reqsV.filter(r => r.devolucao).reduce((x, r) => x + totalReq(itR(r.id)), 0)); // devolução (crédito) nunca fica para depois
+    const lista = [...reqsV].filter(r => !r.devolucao).map(r => ({ r, v: totalReq(itR(r.id)) })).sort((a, b) => b.r.data.localeCompare(a.r.data) || String(b.r.created_at).localeCompare(String(a.r.created_at)));
+    const tot = r2(lista.reduce((a, x) => a + x.v, 0) + devSum);
     const alvo = r2(tot - (teSel - meta));            // quanto de requisição deixar para depois
     let deixar = [];
     if (alvo > 0) {
@@ -291,7 +292,7 @@ export default function Acerto({ perfil, secao }) {
               {g.lista.map(r => { const it = itR(r.id); return (
                 <label key={r.id} className={"ac-lin" + (selR.has(r.id) ? "" : " off")}>
                   <input type="checkbox" checked={selR.has(r.id)} onChange={() => alterna(selR, setSelR, r.id)} />
-                  <div><b>Requisição {r.numero}</b> · {fmtData(r.data)}<small>{resumoReq(it)}</small></div>
+                  <div><b>{r.devolucao ? "Devolução" : "Requisição"} {r.numero}</b> · {fmtData(r.data)}<small>{resumoReq(it)}</small></div>
                   <b>{moeda(totalReq(it))}</b>
                 </label>); })}
             </div>))}

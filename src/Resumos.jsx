@@ -49,14 +49,14 @@ export function ResumoRequisicoes() {
   const p0 = periodos()[0];
   const [de, setDe] = useState(p0[1]); const [ate, setAte] = useState(p0[2]); const [busca, setBusca] = useState(""); const [forn, setForn] = useState("todos");
   useEffect(() => { (async () => {
-    const [a, b] = await Promise.all([supabase.from("requisicoes").select("id,numero,data,fornecedor").limit(5000), supabase.from("requisicao_itens").select("requisicao_id,descricao,quantidade,unidade,total").limit(20000)]);
+    const [a, b] = await Promise.all([supabase.from("requisicoes").select("id,numero,data,fornecedor,devolucao").limit(5000), supabase.from("requisicao_itens").select("requisicao_id,descricao,quantidade,unidade,total").limit(20000)]);
     const e = a.error || b.error; if (e) return setErro(e.message);
     setReqs(a.data); setItens(b.data);
   })(); }, []);
   const nomeF = (r) => (r.fornecedor && r.fornecedor.trim()) || "Cel Móveis";
   const fornecedores = useMemo(() => [...new Set(reqs.map(nomeF))].sort((x, y) => x === "Cel Móveis" ? -1 : y === "Cel Móveis" ? 1 : x.localeCompare(y, "pt-BR")), [reqs]);
   const { linhas, totais, nReq } = useMemo(() => {
-    const rm = new Map(reqs.filter(r => (!de || r.data >= de) && (!ate || r.data <= ate) && (forn === "todos" || nomeF(r) === forn)).map(r => [r.id, r]));
+    const rm = new Map(reqs.filter(r => !r.devolucao && (!de || r.data >= de) && (!ate || r.data <= ate) && (forn === "todos" || nomeF(r) === forn)).map(r => [r.id, r]));
     const q = norm(busca).trim().split(/\s+/).filter(Boolean);
     const g = new Map(); const un = new Map(); const usadas = new Set();
     itens.forEach(i => {

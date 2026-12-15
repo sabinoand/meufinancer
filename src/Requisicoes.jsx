@@ -70,21 +70,21 @@ export default function Requisicoes({ perfil }) {
   const selItens = selReq ? itensDe(selReq.id) : [];
   const algumNoEstoque = selItens.some(i => i.no_estoque);
 
-  function abrirForm(r) {
+  function abrirForm(r, dev) {
     setErro(""); setPasso(1);
     if (r) {
       const its = itensDe(r.id);
-      setF({ id: r.id, numero: r.numero, data: r.data, obs: r.observacao || "", origem: r.fornecedor ? "outro" : "cel", forn: r.fornecedor || "", linhas: its.map(i => ({
+      setF({ id: r.id, devolucao: !!r.devolucao, numero: r.numero, data: r.data, obs: r.observacao || "", origem: r.fornecedor ? "outro" : "cel", forn: r.fornecedor || "", linhas: its.map(i => ({
         ...linhaVazia(), materia_id: i.materia_id || materias.find(m => m.nome.trim().toLowerCase() === i.descricao.trim().toLowerCase())?.id || "",
-        qtd: String(i.quantidade), valor: String(i.valor_unit) })) });
-    } else setF({ numero: "", data: hojeIso(), obs: "", origem: "cel", forn: "", linhas: [linhaVazia()] });
+        qtd: String(i.quantidade), valor: String(Math.abs(i.valor_unit)) })) });
+    } else setF({ devolucao: !!dev, numero: "", data: hojeIso(), obs: "", origem: "cel", forn: "", linhas: [linhaVazia()] });
     setModal({ tipo: "form" });
   }
   const setLinha = (k, patch) => setF(x => ({ ...x, linhas: x.linhas.map(l => l.k === k ? { ...l, ...patch } : l) }));
   const matDe = (l) => materias.find(m => m.id === l.materia_id);
   const unidadeDe = (l) => matDe(l)?.unidade || "";
   const totalLinha = (l) => { const q = num(l.qtd), v = num(l.valor); return isNaN(q) || isNaN(v) ? 0 : Math.round(q * v * 100) / 100; };
-  const totalForm = (f.linhas || []).reduce((a, l) => a + totalLinha(l), 0);
+  const totalForm = (f.linhas || []).reduce((a, l) => a + totalLinha(l), 0) * (f.devolucao ? -1 : 1);
 
   function validar() {
     if (!f.numero.trim()) return "Informe o número da requisição.";
@@ -102,7 +102,7 @@ export default function Requisicoes({ perfil }) {
     e.preventDefault();
     const m = validar(); if (m) return setErro(m);
     setErro("");
-    if (f.id) return salvar(false);
+    if (f.id || f.devolucao) return salvar(false);
     setPasso(2);
   }
 
@@ -126,7 +126,7 @@ export default function Requisicoes({ perfil }) {
   async function salvar(comEstoque) {
     const m = validar(); if (m) return setErro(m);
     setBusy(true); setErro("");
-    const cab = { numero: f.numero.trim(), data: f.data, observacao: f.obs.trim() || null, fornecedor: f.origem === "outro" ? f.forn.trim() : null };
+    const cab = { numero: f.numero.trim(), data: f.data, observacao: f.obs.trim() || null, fornecedor: f.origem === "outro" ? f.forn.trim() : null, devolucao: !!f.devolucao };
     let reqId = f.id;
     if (f.id) {
       const { error } = await supabase.from("requisicoes").update(cab).eq("id", f.id);
@@ -139,7 +139,7 @@ export default function Requisicoes({ perfil }) {
       reqId = data.id;
     }
     const { data: novos, error: ei } = await supabase.from("requisicao_itens").insert(
-      f.linhas.map(l => ({ requisicao_id: reqId, empresa_id: perfil.empresa_id, materia_id: l.materia_id, descricao: matDe(l).nome, quantidade: num(l.qtd), unidade: unidadeDe(l), valor_unit: num(l.valor) || 0 }))
+      f.linhas.map(l => ({ requisicao_id: reqId, empresa_id: perfil.empresa_id, materia_id: l.materia_id, descricao: matDe(l).nome, quantidade: num(l.qtd), unidade: unidadeDe(l), valor_unit: (f.devolucao ? -1 : 1) * (num(l.valor) || 0) }))
     ).select();
     if (ei) { setBusy(false); return setErro(ei.message); }
     const falhas = []; let enviados = 0;
@@ -152,7 +152,7 @@ export default function Requisicoes({ perfil }) {
       }
     }
     setBusy(false); setModal(null); setMes(f.data.slice(0, 7)); setSel(reqId);
-    setAviso(falhas.length ? `Requisição salva, mas alguns itens não entraram no estoque: ${falhas.join(" · ")}` : enviados ? `Requisição salva e ${enviados} ${enviados === 1 ? "item lançado" : "itens lançados"} no estoque.` : "Requisição salva.");
+    setAviso(falhas.length ? `Requisição salva, mas alguns itens não entraram no estoque: ${falhas.join(" · ")}` : enviados ? `Requisição salva e ${enviados} ${enviados === 1 ? "item lançado" : "itens lançados"} no estoque.` : (f.devolucao ? "Devolução salva. O valor entra como crédito no Acerto." : "Requisição salva."));
     carregar();
   }
 
@@ -217,7 +217,7 @@ export default function Requisicoes({ perfil }) {
       <style>{css}</style>
       <div className="row" style={{ justifyContent: "space-between" }}>
         <div><h2 style={{ margin: 0 }}>Requisições</h2><div className="muted">Material retirado na Cel Móveis ou comprado de outro fornecedor, e o valor a acertar com a Cel</div></div>
-        <button className="btn primary" onClick={() => abrirForm(null)}><Plus size={14} /> Nova requisição</button>
+        <div className="row"><button className="btn" onClick={() => abrirForm(null, true)}>Devolução</button><button className="btn primary" onClick={() => abrirForm(null)}><Plus size={14} /> Nova requisição</button></div>
       </div>
       {aviso && <div className="ok" style={{ background: "#dcfce7", color: "#166534", padding: "8px 12px", borderRadius: 8, margin: "12px 0" }}>{aviso} <button className="link" onClick={() => setAviso("")}>fechar</button></div>}
       {erro && !modal && <div className="err" style={{ margin: "12px 0" }}>{erro}</div>}
@@ -244,8 +244,8 @@ export default function Requisicoes({ perfil }) {
       {noMes.map(r => (
         <div key={r.id} className="reqrow" onClick={() => { setSel(r.id); setErro(""); }}>
           <div>
-            <strong>Requisição {r.numero}</strong>
-            <div className="muted">{fmtData(r.data)} · {itensDe(r.id).length} {itensDe(r.id).length === 1 ? "item" : "itens"} · {r.fornecedor ? `Fornecedor: ${r.fornecedor}` : "Retirado na Cel"}</div>
+            <strong>{r.devolucao ? "Devolução" : "Requisição"} {r.numero}{r.devolucao && <span className="badge ok" style={{ marginLeft: 8 }}>Crédito</span>}</strong>
+            <div className="muted">{fmtData(r.data)} · {itensDe(r.id).length} {itensDe(r.id).length === 1 ? "item" : "itens"} · {r.fornecedor ? `Fornecedor: ${r.fornecedor}` : r.devolucao ? "Devolvido à Cel" : "Retirado na Cel"}</div>
           </div>
           <div style={{ textAlign: "right" }}>
             <strong>{brl(totalReq(r.id))}</strong>
@@ -259,7 +259,7 @@ export default function Requisicoes({ perfil }) {
           <div className="modal-bg" style={{ background: "rgba(0,0,0,.3)", zIndex: 55 }} onClick={() => setSel(null)} />
           <div className="sidep">
             <div className="row" style={{ justifyContent: "space-between" }}>
-              <div><h2 style={{ margin: 0 }}>Requisição {selReq.numero}</h2><div className="muted">{fmtData(selReq.data)} · {selReq.fornecedor ? `Fornecedor: ${selReq.fornecedor} (acerto com a Cel)` : "Retirado na Cel Móveis"}</div></div>
+              <div><h2 style={{ margin: 0 }}>{selReq.devolucao ? "Devolução" : "Requisição"} {selReq.numero}</h2><div className="muted">{fmtData(selReq.data)} · {selReq.fornecedor ? `Fornecedor: ${selReq.fornecedor} (acerto com a Cel)` : selReq.devolucao ? "Devolvido à Cel Móveis" : "Retirado na Cel Móveis"}</div></div>
               <button className="btn sm" onClick={() => setSel(null)}><X size={16} /></button>
             </div>
             {erro && <div className="err" style={{ marginTop: 10 }}>{erro}</div>}
@@ -269,7 +269,7 @@ export default function Requisicoes({ perfil }) {
                 {selItens.map(i => (
                   <tr key={i.id}>
                     <td>{i.descricao}
-                      <div style={{ marginTop: 3 }}>{i.no_estoque
+                      <div style={{ marginTop: 3 }}>{selReq.devolucao ? null : i.no_estoque
                         ? <span className="badge ok">✓ No estoque</span>
                         : <button className="btn sm" onClick={() => abrirEstoque(i)}><PackagePlus size={13} /> Adicionar ao estoque</button>}</div>
                     </td>
@@ -279,7 +279,7 @@ export default function Requisicoes({ perfil }) {
                   </tr>
                 ))}
               </tbody>
-              <tfoot><tr><td colSpan="3" style={{ textAlign: "right" }}><strong>Total da requisição</strong></td><td style={{ textAlign: "right" }}><strong>{brl(totalReq(selReq.id))}</strong></td></tr></tfoot>
+              <tfoot><tr><td colSpan="3" style={{ textAlign: "right" }}><strong>{selReq.devolucao ? "Crédito da devolução" : "Total da requisição"}</strong></td><td style={{ textAlign: "right" }}><strong>{brl(totalReq(selReq.id))}</strong></td></tr></tfoot>
             </table>
             {selReq.observacao && <p className="muted">Obs.: {selReq.observacao}</p>}
 
@@ -309,20 +309,20 @@ export default function Requisicoes({ perfil }) {
 
       {modal?.tipo === "form" && (
         <div className="modal-bg"><form onSubmit={passo === 1 ? continuar : e => e.preventDefault()} className="card modal wide" style={{ display: "grid", gap: 10, maxHeight: "92vh", overflowY: "auto" }}>
-          <h2 style={{ margin: 0 }}>{f.id ? `Editar requisição ${f.numero}` : passo === 1 ? "Nova requisição" : "Colocar no estoque?"}</h2>
+          <h2 style={{ margin: 0 }}>{f.id ? `Editar ${f.devolucao ? "devolução" : "requisição"} ${f.numero}` : passo === 1 ? (f.devolucao ? "Nova devolução de material" : "Nova requisição") : "Colocar no estoque?"}</h2>
 
           {passo === 1 && (
             <>
               <div className="row">
-                <label style={{ flex: 1, minWidth: 200 }}>De onde veio o material?
-                  <select value={f.origem} onChange={e => setF({ ...f, origem: e.target.value })}><option value="cel">Retirado na Cel Móveis</option><option value="outro">Outro fornecedor (acerto com a Cel depois)</option></select></label>
+                <label style={{ flex: 1, minWidth: 200 }}>{f.devolucao ? "Devolvi o material para quem?" : "De onde veio o material?"}
+                  <select value={f.origem} onChange={e => setF({ ...f, origem: e.target.value })}><option value="cel">{f.devolucao ? "Cel Móveis" : "Retirado na Cel Móveis"}</option><option value="outro">{f.devolucao ? "Outro fornecedor (desconta no acerto com a Cel)" : "Outro fornecedor (acerto com a Cel depois)"}</option></select></label>
                 {f.origem === "outro" && <label style={{ flex: 1, minWidth: 200 }}>Nome do fornecedor<input list="forn-req" value={f.forn} onChange={e => setF({ ...f, forn: e.target.value })} placeholder="Ex.: Espumas Silva" /><datalist id="forn-req">{fornecedores.map(n => <option key={n} value={n} />)}</datalist></label>}
               </div>
               <div className="row">
-                <label style={{ flex: 1, minWidth: 140 }}>{f.origem === "outro" ? "Nº da nota ou pedido" : "Nº da requisição"}<input value={f.numero} onChange={e => setF({ ...f, numero: e.target.value })} placeholder="Ex.: 14044" autoFocus /></label>
+                <label style={{ flex: 1, minWidth: 140 }}>{f.origem === "outro" ? "Nº da nota ou pedido" : f.devolucao ? "Nº da devolução" : "Nº da requisição"}<input value={f.numero} onChange={e => setF({ ...f, numero: e.target.value })} placeholder="Ex.: 14044" autoFocus /></label>
                 <label style={{ flex: 1, minWidth: 140 }}>Data<input type="date" value={f.data} onChange={e => setF({ ...f, data: e.target.value })} /></label>
               </div>
-              <strong>Itens da requisição</strong>
+              <strong>{f.devolucao ? "Itens devolvidos" : "Itens da requisição"}</strong>
               {f.linhas.map(l => (
                 <div key={l.k} className="linha">
                   <select value={l.materia_id} onChange={e => escolherMaterial(l, e.target.value)}>
@@ -351,10 +351,10 @@ export default function Requisicoes({ perfil }) {
               ))}
               <div><button type="button" className="btn sm" onClick={() => setF(x => ({ ...x, linhas: [...x.linhas, linhaVazia()] }))}>+ Adicionar item</button></div>
               <label>Observação (opcional)<input value={f.obs} onChange={e => setF({ ...f, obs: e.target.value })} /></label>
-              <div className="kpi" style={{ textAlign: "right" }}><small>Total da requisição</small><b>{brl(totalForm)}</b></div>
+              <div className="kpi" style={{ textAlign: "right" }}><small>{f.devolucao ? "Crédito da devolução" : "Total da requisição"}</small><b>{brl(totalForm)}</b></div>
               {erro && <div className="err">{erro}</div>}
               <div className="row">
-                <button className="btn primary">{f.id ? "Salvar alterações" : "Continuar"}</button>
+                <button className="btn primary">{f.id ? "Salvar alterações" : f.devolucao ? "Salvar devolução" : "Continuar"}</button>
                 <button type="button" className="btn" onClick={() => setModal(null)}>Cancelar</button>
               </div>
             </>
