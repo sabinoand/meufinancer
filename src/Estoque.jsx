@@ -172,6 +172,10 @@ export default function Estoque({ perfil, secao }) {
         .map(g => ({ ...g, titulo: cad(g.cadeira_id), sub: `${g.n} tecido${g.n > 1 ? "s" : ""}${admin ? " · " + emp(g.empresa_id) : ""}`, abrir: () => setGrupo(g.key) }))
     : vis.filter(l => chaveG(l) === grupo).map(l => ({ ...l, titulo: cor(l.cor_id), sub: admin ? emp(l.empresa_id) : "", abrir: () => setSel(l.key) }));
 
+  // Detalhada: uma linha por cadeira e tecido, tudo de uma vez (sem entrar no grupo)
+  const flat = vis.map(l => ({ ...l, abrir: () => setSel(l.key) }));
+  const nLinhas = visao === "detalhada" ? flat.length : cards.length;
+
   const textoSit = (l) => l.sit === "falta" ? `Faltam ${-l.dif} cx` : l.sit === "sobra" ? `Sobram ${l.dif} cx` : "Em dia";
   const Pill = ({ l }) => <span className={"pill " + l.sit}>{textoSit(l)}</span>;
 
@@ -262,14 +266,14 @@ export default function Estoque({ perfil, secao }) {
             </>}
           </div>
 
-          {grupo && (
+          {grupo && visao !== "detalhada" && (
             <div className="row" style={{ marginBottom: 10 }}>
               <button className="btn sm" onClick={() => setGrupo(null)}>← Todas as cadeiras</button>
               <strong style={{ fontSize: 16 }}>{nomeCadeiraAberta}</strong>
               <span className="muted">— estoque por tecido</span>
             </div>
           )}
-          {!cards.length && <p className="muted">Nenhum item. {!admin && "Registre uma entrada quando as caixas ficarem prontas, ou lance um pedido pela Cel."}</p>}
+          {!nLinhas && <p className="muted">Nenhum item. {!admin && "Registre uma entrada quando as caixas ficarem prontas, ou lance um pedido pela Cel."}</p>}
 
           {visao === "grade" && (
             <div className="gridcards">
@@ -307,14 +311,16 @@ export default function Estoque({ perfil, secao }) {
               })}
             </div>
           )}
-          {visao === "detalhada" && (
+          {visao === "detalhada" && flat.length > 0 && (
             <div style={{ overflowX: "auto" }}>
               <table>
-                <thead><tr><th>{grupo ? "Tecido" : "Cadeira"}</th><th style={{ textAlign: "right" }}>Em estoque</th>{verValores() && <th style={{ textAlign: "right" }}>Valor da caixa</th>}{verValores() && <th style={{ textAlign: "right" }}>Valor em estoque</th>}<th style={{ textAlign: "right" }}>Pedidas (a entregar)</th><th style={{ textAlign: "right" }}>Diferença</th><th>Situação</th></tr></thead>
+                <thead><tr>{admin && <th>Empresa</th>}<th>Cadeira</th><th>Tecido</th><th style={{ textAlign: "right" }}>Em estoque</th>{verValores() && <th style={{ textAlign: "right" }}>Valor da caixa</th>}{verValores() && <th style={{ textAlign: "right" }}>Valor em estoque</th>}<th style={{ textAlign: "right" }}>Pedidas (a entregar)</th><th style={{ textAlign: "right" }}>Diferença</th><th>Situação</th></tr></thead>
                 <tbody>
-                  {cards.map(l => (
-                    <tr key={l.key} className="rowclick" onClick={l.abrir}>
-                      <td><strong>{l.titulo}</strong>{l.sub && <div className="muted">{l.sub}</div>}</td>
+                  {flat.map((l, n) => (
+                    <tr key={l.key} className="rowclick" onClick={l.abrir} style={n > 0 && flat[n - 1].cadeira_id !== l.cadeira_id ? { borderTop: "2px solid #dfe3ee" } : undefined}>
+                      {admin && <td className="muted">{emp(l.empresa_id)}</td>}
+                      <td><strong>{cad(l.cadeira_id)}</strong></td>
+                      <td>{cor(l.cor_id)}</td>
                       <td style={{ textAlign: "right" }}><strong>{l.estoque}</strong></td>
                       {verValores() && <td style={{ textAlign: "right" }}>{isNaN(vcx(l.empresa_id, l.cadeira_id)) ? <span className="muted">sem valor</span> : moeda(vcx(l.empresa_id, l.cadeira_id))}</td>}
                       {verValores() && <td style={{ textAlign: "right" }}>{isNaN(vcx(l.empresa_id, l.cadeira_id)) ? "—" : moeda(Math.max(0, l.estoque) * vcx(l.empresa_id, l.cadeira_id))}</td>}
@@ -324,6 +330,10 @@ export default function Estoque({ perfil, secao }) {
                     </tr>
                   ))}
                 </tbody>
+                <tfoot><tr>{admin && <td />}<td colSpan="2"><strong>Total ({flat.length} {flat.length === 1 ? "linha" : "linhas"})</strong></td>
+                  <td style={{ textAlign: "right" }}><strong>{flat.reduce((a, l) => a + Math.max(0, l.estoque), 0)}</strong></td>
+                  {verValores() && <td />}{verValores() && <td style={{ textAlign: "right" }}><strong>{moeda(flat.reduce((a, l) => a + (isNaN(vcx(l.empresa_id, l.cadeira_id)) ? 0 : Math.max(0, l.estoque) * vcx(l.empresa_id, l.cadeira_id)), 0))}</strong></td>}
+                  <td style={{ textAlign: "right" }}><strong>{flat.reduce((a, l) => a + l.faltaEnviar, 0)}</strong></td><td /><td /></tr></tfoot>
               </table>
             </div>
           )}
