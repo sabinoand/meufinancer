@@ -148,7 +148,7 @@ function Titulos({ fin, tipo, irPara }) {
   const T = R[tipo], h = hoje(), mes = h.slice(0, 7);
   const [filtro, setFiltro] = useState("abertas"); const [q, setQ] = useState(""); const [fcat, setFcat] = useState("");
   const gruposT = fin.grupos.filter(g => g.tipo === tipo), nomeCat = (x) => nomeCategoria(fin, x);
-  const [form, setForm] = useState(null); const [baixa, setBaixa] = useState(null); const [chqAberto, setChqAberto] = useState({});
+  const [form, setForm] = useState(null); const [baixa, setBaixa] = useState(null); const [chqAberto, setChqAberto] = useState({}); const [comp, setComp] = useState(null);
   const [erro, setErro] = useState(""); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState("");
   const todas = useMemo(() => fin.titulos.filter(x => x.tipo === tipo), [fin.titulos, tipo]);
   const abertas = todas.filter(x => x.status === "aberto"), feitas = todas.filter(x => x.status === "pago");
@@ -230,6 +230,22 @@ function Titulos({ fin, tipo, irPara }) {
     const conta = contasAtivas.find(c => ultima && c.id === ultima.conta_id) || contasAtivas[0];
     setBaixa({ x, conta_id: conta.id, data: h, valor: String(x.valor).replace(".", ","), forma: (ultima && ultima.forma) || "pix" });
   }
+  function abrirComp(c, x) {
+    if (!contasAtivas.length) return setMsg("Cadastre uma conta (banco ou caixa) em “Contas e saldos” antes de dar baixa.");
+    setErro(""); const ultima = [...feitas].sort((a, b) => b.data_baixa.localeCompare(a.data_baixa))[0];
+    setComp({ c, x, conta: (contasAtivas.find(k => ultima && k.id === ultima.conta_id) || contasAtivas[0]).id, data: c.bom_para && c.bom_para <= h ? c.bom_para : h });
+  }
+  async function compensar() {
+    setBusy(true); const { error } = await supabase.rpc("fin_cheque_compensar", { p_cheque: comp.c.id, p_conta: comp.conta, p_data: comp.data }); setBusy(false);
+    if (error) return setErro(error.message);
+    const resta = (fin.efPor.get(comp.x.id) || []).length - 1;
+    setMsg(`Cheque ${comp.c.numero ? "nº " + comp.c.numero + " " : ""}baixado: ${mv(comp.c.valor)} ${tipo === "pagar" ? "saíram de" : "entraram em"} ${fin.contas.find(k => k.id === comp.conta)?.nome}.${resta > 0 ? ` Ainda faltam ${resta} para fechar a conta.` : " A conta foi paga."}`); setComp(null); fin.recarregar();
+  }
+  async function desfazerCheque(c) {
+    if (!confirm(`Desfazer a baixa do cheque ${c.numero || ""} (${mv(c.valor)})? O saldo volta ao que era.`)) return;
+    setBusy(true); const { error } = await supabase.rpc("fin_cheque_desfazer", { p_cheque: c.id }); setBusy(false);
+    if (error) return setMsg(error.message); setMsg("Baixa do cheque desfeita."); fin.recarregar();
+  }
   async function confirmarBaixa() {
     const v = parseMoney(baixa.valor || ""); if (!v || v <= 0) return setErro("Informe o valor."); if (!baixa.data) return setErro("Informe a data.");
     setBusy(true);
@@ -292,9 +308,11 @@ function Titulos({ fin, tipo, irPara }) {
                 {aberto && <div style={{ marginTop: 6, border: "1px solid #dbe3f5", borderRadius: 10, background: "#f7f9ff", padding: "4px 10px" }}>
                   {todos.map(c => <div key={c.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "5px 0", borderBottom: "1px solid #e8edf8", flexWrap: "wrap" }}>
                     <span>Nº {c.numero || "s/n"}{c.banco ? ` · ${c.banco}` : ""} · bom para {c.bom_para ? fmtData(c.bom_para) : "sem data"} <span className="muted">· {ST[c.status] || c.status}{c.status === "compensado" && c.data_compensacao ? ` em ${fmtData(c.data_compensacao)}` : ""}</span></span>
-                    <b>{mv(c.valor)}</b>
+                    <span style={{ display: "flex", gap: 8, alignItems: "center" }}><b>{mv(c.valor)}</b>
+                      {["carteira", "depositado", "emitido"].includes(c.status) && <button type="button" className="btn sm primary" disabled={busy} onClick={() => abrirComp(c, x)}>Dar baixa</button>}
+                      {c.status === "compensado" && <button type="button" className="btn sm" disabled={busy} onClick={() => desfazerCheque(c)}>Desfazer</button>}</span>
                   </div>)}
-                  <div className="muted" style={{ fontSize: 13, padding: "5px 0" }}>Para compensar, use Financeiro › Cheques.</div>
+                  <div className="muted" style={{ fontSize: 13, padding: "5px 0" }}>Dê baixa em cada cheque quando ele descontar. A conta fecha sozinha no último.</div>
                 </div>}
               </div>;
             })()}
@@ -303,13 +321,19 @@ function Titulos({ fin, tipo, irPara }) {
           <div className="row" style={{ gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
             <span style={{ textAlign: "right" }}><b style={{ fontSize: 16 }}>{mv(x.status === "pago" ? x.valor_baixa : comChq ? restante(x) : x.valor)}</b>{comChq && <div className="muted" style={{ fontSize: 12 }}>falta pagar</div>}</span>
             <Pill cls={s.cls}>{s.txt}</Pill>
-            {x.status === "aberto" ? (comChq ? null : <button className="btn sm primary" onClick={() => abrirBaixa(x)}>{T.acao}</button>) : <button className="btn sm" onClick={() => estornar(x)}>Desfazer baixa</button>}
+            {x.status === "aberto" ? (comChq ? (px && px.cheque ? <button className="btn sm primary" onClick={() => abrirComp(px.cheque, x)}>Baixar cheque{px.cheque.numero ? ` nº ${px.cheque.numero}` : ""}</button> : null) : <button className="btn sm primary" onClick={() => abrirBaixa(x)}>{T.acao}</button>) : <button className="btn sm" onClick={() => estornar(x)}>Desfazer baixa</button>}
             <button className="btn sm" aria-label="Editar" onClick={() => editar(x)}><Pencil size={14} /></button>
             {x.status === "aberto" && <button className="btn sm" aria-label="Excluir" onClick={() => excluir(x)}><Trash2 size={14} /></button>}
           </div>
         </div>); })}
       {lista.length > 0 && <p className="muted" style={{ textAlign: "right" }}>{plural(lista.length, "conta", "contas")} · total {mv(lista.reduce((a, x) => a + (x.status === "pago" ? Number(x.valor_baixa) : restante(x)), 0))}</p>}
 
+      {comp && <Modal titulo="Dar baixa no cheque" onClose={() => setComp(null)} onSubmit={compensar} erro={erro} busy={busy} salvar="Dar baixa">
+        <div className="muted">{comp.x.descricao} · cheque {comp.c.numero ? `nº ${comp.c.numero} ` : ""}· bom para {comp.c.bom_para ? fmtData(comp.c.bom_para) : "sem data"} · <b>{mv(comp.c.valor)}</b></div>
+        <label>{tipo === "pagar" ? "Saiu de qual conta?" : "Entrou em qual conta?"}<select value={comp.conta} onChange={e => setComp({ ...comp, conta: e.target.value })}>{contasAtivas.map(c => <option key={c.id} value={c.id}>{c.nome} — saldo {mv(fin.saldo.get(c.id) || 0)}</option>)}</select></label>
+        <label>Data em que descontou<input type="date" value={comp.data} onChange={e => setComp({ ...comp, data: e.target.value })} /></label>
+        <div className="muted" style={{ fontSize: 13 }}>Só este cheque é baixado; a conta continua em aberto com o que falta.</div>
+      </Modal>}
       {form && <Modal titulo={form.id ? "Editar conta" : T.novo} onClose={() => setForm(null)} onSubmit={salvar} erro={erro} busy={busy}>
         <label>Descrição<input value={form.descricao} onChange={e => setForm({ ...form, descricao: e.target.value })} placeholder={tipo === "pagar" ? "Ex.: Energia, aluguel, tecido..." : "Ex.: Pedido 123, serviço..."} autoFocus /></label>
         <CampoPessoa fin={fin} tipo={tipo} value={form.pessoa_id} onChange={v => setForm({ ...form, ...v })} />
