@@ -303,15 +303,23 @@ function Titulos({ fin, tipo, irPara }) {
               const ST = { carteira: "Em carteira", depositado: "Depositado", emitido: "Emitido", compensado: "Compensado", devolvido: "Devolvido", repassado: "Repassado" };
               return <div>
                 <button type="button" className="btn sm" aria-expanded={aberto} onClick={() => setChqAberto({ ...chqAberto, [x.id]: !aberto })} style={{ marginTop: 4 }}>
-                  {aberto ? "▾" : "▸"} {todos.length > 1 ? `${todos.length} cheques` : "1 cheque"} · próximo: nº {prox.numero || "s/n"}, bom para {prox.bom_para ? fmtData(prox.bom_para) : "sem data"}
+                  {aberto ? "▾" : "▸"} {todos.length > 1 ? `${todos.length} cheques` : "1 cheque"} · próximo: nº {prox.numero || "s/n"}, bom para {prox.bom_para ? fmtData(prox.bom_para) : "sem data"}{(() => { const v = emAb.filter(c => c.bom_para && c.bom_para < h); return v.length ? ` · ${v.length} vencido${v.length > 1 ? "s" : ""} (${mv(soma(v))})` : ""; })()}
                 </button>
                 {aberto && <div style={{ marginTop: 6, border: "1px solid #dbe3f5", borderRadius: 10, background: "#f7f9ff", padding: "4px 10px" }}>
-                  {todos.map(c => <div key={c.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "5px 0", borderBottom: "1px solid #e8edf8", flexWrap: "wrap" }}>
-                    <span>Nº {c.numero || "s/n"}{c.banco ? ` · ${c.banco}` : ""} · bom para {c.bom_para ? fmtData(c.bom_para) : "sem data"} <span className="muted">· {ST[c.status] || c.status}{c.status === "compensado" && c.data_compensacao ? ` em ${fmtData(c.data_compensacao)}` : ""}</span></span>
-                    <span style={{ display: "flex", gap: 8, alignItems: "center" }}><b>{mv(c.valor)}</b>
-                      {["carteira", "depositado", "emitido"].includes(c.status) && <button type="button" className="btn sm primary" disabled={busy} onClick={() => abrirComp(c, x)}>Dar baixa</button>}
-                      {c.status === "compensado" && <button type="button" className="btn sm" disabled={busy} onClick={() => desfazerCheque(c)}>Desfazer</button>}</span>
-                  </div>)}
+                  {todos.map(c => { const ab = ["carteira", "depositado", "emitido"].includes(c.status), d = c.bom_para ? diasEntre(h, c.bom_para) : null;
+                    const pz = !ab ? null : d === null ? { cls: "sem", t: "Sem data" } : d < 0 ? { cls: "falta", t: `Vencido há ${plural(-d, "dia", "dias")}` } : d === 0 ? { cls: "amar", t: "Vence hoje" } : d === 1 ? { cls: "amar", t: "Vence amanhã" } : { cls: d <= 7 ? "amar" : "cinza", t: `Vence em ${plural(d, "dia", "dias")}` };
+                    return <div key={c.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "7px 0", borderBottom: "1px solid #e8edf8", flexWrap: "wrap" }}>
+                      <div style={{ minWidth: 200, flex: 1 }}>
+                        <b>Nº {c.numero || "s/n"}</b>{c.banco ? ` · ${c.banco}` : ""}
+                        <div className="muted" style={{ fontSize: 13 }}>{c.bom_para ? `Bom para ${fmtData(c.bom_para)}${new Date(c.bom_para + "T12:00:00").toLocaleDateString("pt-BR", { weekday: "long" }) ? ` (${new Date(c.bom_para + "T12:00:00").toLocaleDateString("pt-BR", { weekday: "long" })})` : ""}` : "Sem data"} · {ST[c.status] || c.status}{c.status === "compensado" && c.data_compensacao ? ` em ${fmtData(c.data_compensacao)}` : ""}</div>
+                      </div>
+                      <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                        {pz && <Pill cls={pz.cls}>{pz.t}</Pill>}{c.status === "compensado" && <Pill cls="ok">Baixado</Pill>}
+                        <b style={{ minWidth: 96, textAlign: "right" }}>{mv(c.valor)}</b>
+                        {ab && <button type="button" className="btn sm primary" disabled={busy} onClick={() => abrirComp(c, x)}>Dar baixa</button>}
+                        {c.status === "compensado" && <button type="button" className="btn sm" disabled={busy} onClick={() => desfazerCheque(c)}>Desfazer</button>}
+                      </span>
+                    </div>; })}
                   <div className="muted" style={{ fontSize: 13, padding: "5px 0" }}>Dê baixa em cada cheque quando ele descontar. A conta fecha sozinha no último.</div>
                 </div>}
               </div>;

@@ -23,7 +23,7 @@ import { SECOES } from "./secoes.js";
 import { MODULOS, TODOS, definirVerValores, moduloLiberado } from "./permissoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.57.4";
+const VERSION = "0.57.5";
 const NOVIDADES = [
   "Contas a pagar: marque “Vou pagar com cheque”, diga quantos cheques são e cadastre todos de uma vez (uma conta pode ter vários cheques).",
   "Estoque (Detalhada): uma linha por cadeira e tecido, tudo de uma vez, com total no fim.",
