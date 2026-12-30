@@ -148,7 +148,7 @@ function Titulos({ fin, tipo, irPara }) {
   const T = R[tipo], h = hoje(), mes = h.slice(0, 7);
   const [filtro, setFiltro] = useState("abertas"); const [q, setQ] = useState(""); const [fcat, setFcat] = useState("");
   const gruposT = fin.grupos.filter(g => g.tipo === tipo), nomeCat = (x) => nomeCategoria(fin, x);
-  const [form, setForm] = useState(null); const [baixa, setBaixa] = useState(null);
+  const [form, setForm] = useState(null); const [baixa, setBaixa] = useState(null); const [chqAberto, setChqAberto] = useState({});
   const [erro, setErro] = useState(""); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState("");
   const todas = useMemo(() => fin.titulos.filter(x => x.tipo === tipo), [fin.titulos, tipo]);
   const abertas = todas.filter(x => x.status === "aberto"), feitas = todas.filter(x => x.status === "pago");
@@ -275,7 +275,24 @@ function Titulos({ fin, tipo, irPara }) {
           <div style={{ minWidth: 190, flex: 1 }}>
             <b>{x.descricao}</b>
             <div className="muted">{x.vencimento ? `Vence ${fmtData(x.vencimento)}` : "Sem data de vencimento"}{x.pessoa ? ` · ${x.pessoa}` : ""}{nomeCat(x) ? ` · ${nomeCat(x)}` : ""}{x.recorrencia_id ? " · repete" : ""}{x.observacao ? ` · ${x.observacao}` : ""}</div>
-            {x.status === "aberto" && (() => { const cs = fin.cheques.filter(c => c.titulo_id === x.id && ["carteira", "depositado", "emitido"].includes(c.status)); return cs.length ? <div className="muted">Cheque{cs[0].numero ? ` nº ${cs[0].numero}` : ""}{cs[0].bom_para ? `, bom para ${fmtData(cs[0].bom_para)}` : ""}{cs.length > 1 ? ` (+${cs.length - 1})` : ""}</div> : null; })()}
+            {x.status === "aberto" && (() => {
+              const todos = fin.cheques.filter(c => c.titulo_id === x.id && c.status !== "cancelado").sort((a, b) => (a.bom_para || "9999").localeCompare(b.bom_para || "9999") || (a.numero || "").localeCompare(b.numero || ""));
+              if (!todos.length) return null;
+              const emAb = todos.filter(c => ["carteira", "depositado", "emitido"].includes(c.status)), prox = emAb[0] || todos[0], aberto = !!chqAberto[x.id];
+              const ST = { carteira: "Em carteira", depositado: "Depositado", emitido: "Emitido", compensado: "Compensado", devolvido: "Devolvido", repassado: "Repassado" };
+              return <div>
+                <button type="button" className="btn sm" aria-expanded={aberto} onClick={() => setChqAberto({ ...chqAberto, [x.id]: !aberto })} style={{ marginTop: 4 }}>
+                  {aberto ? "▾" : "▸"} {todos.length > 1 ? `${todos.length} cheques` : "1 cheque"} · próximo: nº {prox.numero || "s/n"}, bom para {prox.bom_para ? fmtData(prox.bom_para) : "sem data"}
+                </button>
+                {aberto && <div style={{ marginTop: 6, border: "1px solid #dbe3f5", borderRadius: 10, background: "#f7f9ff", padding: "4px 10px" }}>
+                  {todos.map(c => <div key={c.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "5px 0", borderBottom: "1px solid #e8edf8", flexWrap: "wrap" }}>
+                    <span>Nº {c.numero || "s/n"}{c.banco ? ` · ${c.banco}` : ""} · bom para {c.bom_para ? fmtData(c.bom_para) : "sem data"} <span className="muted">· {ST[c.status] || c.status}{c.status === "compensado" && c.data_compensacao ? ` em ${fmtData(c.data_compensacao)}` : ""}</span></span>
+                    <b>{mv(c.valor)}</b>
+                  </div>)}
+                  <div className="muted" style={{ fontSize: 13, padding: "5px 0" }}>Para compensar, use Financeiro › Cheques.</div>
+                </div>}
+              </div>;
+            })()}
             {x.status === "pago" && <div className="muted">{mv(x.valor_baixa)} {tipo === "pagar" ? "saíram de" : "entraram em"} {fin.contas.find(c => c.id === x.conta_id)?.nome || "conta"}{x.forma ? ` · ${FORMAS[x.forma]}` : ""}{Number(x.valor_baixa) !== Number(x.valor) ? ` (valor da conta: ${mv(x.valor)})` : ""}</div>}
           </div>
           <div className="row" style={{ gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
