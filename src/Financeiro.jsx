@@ -168,8 +168,19 @@ function Titulos({ fin, tipo, irPara }) {
   }, [todas, filtro, q, fcat, fin.categorias]); // eslint-disable-line
   const contasAtivas = fin.contas.filter(c => c.ativa);
 
-  function novo() { setErro(""); setForm({ tipo, descricao: "", pessoa: "", pessoa_id: "", valor: "", vencimento: h, categoria_id: "", obs: "", modo: "uma", qtd: "2" }); }
+  function novo() { setErro(""); setForm({ tipo, descricao: "", pessoa: "", pessoa_id: "", valor: "", vencimento: h, categoria_id: "", obs: "", modo: "uma", qtd: "2", cheque: false, chBanco: "", chPrimeiro: "", chItens: {} }); }
   function editar(x) { setErro(""); setForm({ id: x.id, tipo, pago: x.status === "pago", descricao: x.descricao, pessoa: x.pessoa || "", pessoa_id: x.pessoa_id || "", valor: String(x.valor).replace(".", ","), vencimento: x.vencimento || "", categoria_id: x.categoria_id || "", obs: x.observacao || "", modo: "uma", qtd: "1", conta_id: x.conta_id || "", forma: x.forma || "", data_baixa: x.data_baixa || "", valor_baixa: x.valor_baixa != null ? String(x.valor_baixa).replace(".", ",") : "" }); }
+  const nChq = (form && !form.id) ? (form.modo === "uma" ? 1 : Math.max(0, Math.min(120, parseInt(form.qtd, 10) || 0))) : 0;
+  const incNum = (base, i) => { const m = /^(.*?)(\d+)$/.exec((base || "").trim()); if (!m) return i === 0 ? (base || "").trim() : ""; return m[1] + String(Number(m[2]) + i).padStart(m[2].length, "0"); };
+  const chqLinhas = (valorTotal) => {
+    const n = nChq, cent = Math.round(valorTotal * 100), b = n ? Math.floor(cent / n) : 0;
+    return Array.from({ length: n }, (_, i) => {
+      const it = form.chItens[i] || {};
+      return { numero: it.numero != null ? it.numero : incNum(form.chPrimeiro, i), bom: it.bom != null ? it.bom : (form.vencimento ? addMeses(form.vencimento, i) : ""),
+        valor: form.modo === "parcelado" ? (i === n - 1 ? cent - b * (n - 1) : b) / 100 : valorTotal };
+    });
+  };
+  function setChq(i, campo, v) { setForm({ ...form, chItens: { ...form.chItens, [i]: { ...(form.chItens[i] || {}), [campo]: v } } }); }
   async function salvar() {
     const valor = parseMoney(form.valor || ""); const n = form.modo === "uma" ? 1 : parseInt(form.qtd, 10);
     if (!form.descricao.trim()) return setErro("Informe a descrição."); if (!valor || valor <= 0) return setErro("Informe o valor.");
@@ -190,10 +201,21 @@ function Titulos({ fin, tipo, irPara }) {
         ...base, empresa_id: fin.empresa_id, tipo, descricao: n > 1 ? `${base.descricao} (${i + 1}/${n})` : base.descricao,
         valor: form.modo === "parcelado" ? (i === n - 1 ? cent - b * (n - 1) : b) / 100 : valor, vencimento: form.vencimento ? addMeses(form.vencimento, i) : null,
       }));
-      ({ error } = await supabase.from("fin_titulos").insert(linhas));
+      if (!form.cheque) ({ error } = await supabase.from("fin_titulos").insert(linhas));
+      else {
+        const cl = chqLinhas(valor);
+        const r = await supabase.from("fin_titulos").insert(linhas).select("id,descricao"); error = r.error;
+        if (!error) {
+          const idPor = new Map((r.data || []).map(t => [t.descricao, t.id]));
+          const chs = cl.map((c, i) => ({ empresa_id: fin.empresa_id, tipo: tipo === "pagar" ? "emitido" : "recebido", status: tipo === "pagar" ? "emitido" : "carteira",
+            numero: (c.numero || "").trim() || null, banco: form.chBanco.trim() || null, pessoa: base.pessoa, valor: c.valor, data_emissao: h, bom_para: c.bom || null, titulo_id: idPor.get(linhas[i].descricao) || null }));
+          const r2 = await supabase.from("fin_cheques").insert(chs);
+          if (r2.error) { setBusy(false); setForm(null); fin.recarregar(); return setMsg(`As contas foram lançadas, mas os cheques não: ${r2.error.message} Cadastre-os em Cheques.`); }
+        }
+      }
     }
     setBusy(false); if (error) return setErro(error.message);
-    setForm(null); setMsg(form.id ? "Conta atualizada." : n > 1 ? `${n} contas lançadas.` : "Conta lançada."); fin.recarregar();
+    setForm(null); setMsg(form.id ? "Conta atualizada." : (n > 1 ? `${n} contas lançadas` : "Conta lançada") + (form.cheque ? ` com ${n > 1 ? n + " cheques cadastrados" : "o cheque cadastrado"}.` : ".")); fin.recarregar();
   }
   function abrirBaixa(x) {
     setErro("");
@@ -252,6 +274,7 @@ function Titulos({ fin, tipo, irPara }) {
           <div style={{ minWidth: 190, flex: 1 }}>
             <b>{x.descricao}</b>
             <div className="muted">{x.vencimento ? `Vence ${fmtData(x.vencimento)}` : "Sem data de vencimento"}{x.pessoa ? ` · ${x.pessoa}` : ""}{nomeCat(x) ? ` · ${nomeCat(x)}` : ""}{x.recorrencia_id ? " · repete" : ""}{x.observacao ? ` · ${x.observacao}` : ""}</div>
+            {x.status === "aberto" && (() => { const cs = fin.cheques.filter(c => c.titulo_id === x.id && ["carteira", "depositado", "emitido"].includes(c.status)); return cs.length ? <div className="muted">Cheque{cs[0].numero ? ` nº ${cs[0].numero}` : ""}{cs[0].bom_para ? `, bom para ${fmtData(cs[0].bom_para)}` : ""}{cs.length > 1 ? ` (+${cs.length - 1})` : ""}</div> : null; })()}
             {x.status === "pago" && <div className="muted">{mv(x.valor_baixa)} {tipo === "pagar" ? "saíram de" : "entraram em"} {fin.contas.find(c => c.id === x.conta_id)?.nome || "conta"}{x.forma ? ` · ${FORMAS[x.forma]}` : ""}{Number(x.valor_baixa) !== Number(x.valor) ? ` (valor da conta: ${mv(x.valor)})` : ""}</div>}
           </div>
           <div className="row" style={{ gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
@@ -276,6 +299,23 @@ function Titulos({ fin, tipo, irPara }) {
           {form.modo !== "uma" && <label>Quantas vezes<input type="number" min="2" max="120" value={form.qtd} onChange={e => setForm({ ...form, qtd: e.target.value })} /></label>}
         </div>}
         {previa && <div style={{ background: "#f7f9ff", borderRadius: 8, padding: 10, fontSize: 14 }}>{previa}</div>}
+        {!form.id && <label style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" style={{ width: "auto" }} checked={!!form.cheque} onChange={e => setForm({ ...form, cheque: e.target.checked })} /> {tipo === "pagar" ? "Vou pagar com cheque" : "Vou receber com cheque"} <span className="muted">— cadastra os cheques junto</span></label>}
+        {!form.id && form.cheque && (() => { const vv = parseMoney(form.valor || "") || 0; const cl = vv > 0 && nChq > 0 ? chqLinhas(vv) : []; return (
+          <div style={{ border: "1px solid #dbe3f5", borderRadius: 10, padding: 10, display: "grid", gap: 8, background: "#f7f9ff" }}>
+            <b style={{ fontSize: 14 }}>{nChq > 1 ? `Os ${nChq} cheques` : "O cheque"}</b>
+            <div className="g2">
+              <label>Banco (opcional)<input value={form.chBanco} maxLength={40} onChange={e => setForm({ ...form, chBanco: e.target.value })} /></label>
+              <label>Nº do {nChq > 1 ? "1º cheque" : "cheque"}<input value={form.chPrimeiro} maxLength={20} onChange={e => setForm({ ...form, chPrimeiro: e.target.value, chItens: Object.fromEntries(Object.entries(form.chItens).map(([k, v]) => [k, { ...v, numero: undefined }])) })} placeholder={nChq > 1 ? "Os seguintes contam sozinhos" : ""} /></label>
+            </div>
+            {cl.length === 0 ? <div className="muted" style={{ fontSize: 13 }}>Informe o valor{nChq === 0 ? " e a quantidade" : ""} para ver os cheques.</div> :
+              <div style={{ display: "grid", gap: 6 }}>{cl.map((c, i) => <div key={i} style={{ display: "grid", gridTemplateColumns: "28px 1fr 1fr 90px", gap: 6, alignItems: "center" }}>
+                <span className="muted">{i + 1}</span>
+                <input aria-label={`Número do cheque ${i + 1}`} value={c.numero} maxLength={20} placeholder="Nº" onChange={e => setChq(i, "numero", e.target.value)} />
+                <input aria-label={`Bom para do cheque ${i + 1}`} type="date" value={c.bom} onChange={e => setChq(i, "bom", e.target.value)} />
+                <b style={{ textAlign: "right" }}>{mv(c.valor)}</b>
+              </div>)}</div>}
+            <div className="muted" style={{ fontSize: 13 }}>Cada cheque fica ligado à sua conta e só mexe no saldo quando for compensado, em Financeiro › Cheques.</div>
+          </div>); })()}
         {form.pago && <div style={{ border: "1px solid #dbe3f5", borderRadius: 10, padding: 10, display: "grid", gap: 8, background: "#f7f9ff" }}>
           <b style={{ fontSize: 14 }}>{tipo === "pagar" ? "De qual conta saiu o dinheiro" : "Para qual conta foi o dinheiro"}</b>
           <label>Conta<select value={form.conta_id} onChange={e => setForm({ ...form, conta_id: e.target.value })}>{fin.contas.filter(c => c.ativa || c.id === form.conta_id).map(c => <option key={c.id} value={c.id}>{c.nome} — saldo {mv(fin.saldo.get(c.id) || 0)}</option>)}</select></label>

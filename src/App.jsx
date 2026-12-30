@@ -23,8 +23,9 @@ import { SECOES } from "./secoes.js";
 import { MODULOS, TODOS, definirVerValores, moduloLiberado } from "./permissoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.56.1";
+const VERSION = "0.57.0";
 const NOVIDADES = [
+  "Contas a pagar: marque “Vou pagar com cheque” e cadastre todos os cheques de uma vez, um por parcela.",
   "Estoque (Detalhada): uma linha por cadeira e tecido, tudo de uma vez, com total no fim.",
   "Requisições: novo botão Devolução (para a Cel ou outro fornecedor), que entra como crédito e desconta no Acerto.",
   "Você mesmo marca as caixas como entregues nos pedidos (sem depender da Cel).",
