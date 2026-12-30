@@ -8,8 +8,8 @@ import { xlsx, csv, baixar, imprimir } from "./finExport.js";
 // Cheque em aberto também entra (na data "bom para"), a não ser que já esteja ligado a uma conta a pagar/receber, que já é contada.
 export function eventosFluxo(fin, h, fim) {
   const ev = [];
-  for (const x of fin.titulos) {
-    if (x.status !== "aberto" || !x.vencimento) continue;
+  for (const x of fin.titulosEf || []) {
+    if (!x.vencimento) continue;
     const d = x.vencimento < h ? h : x.vencimento; if (d > fim) continue;
     ev.push({ d, tipo: x.tipo, valor: Number(x.valor), desc: x.descricao, atrasada: x.vencimento < h });
   }
@@ -50,7 +50,7 @@ export function Barras({ serie, titulo, altura = 210 }) {
 export function Indicadores({ fin, irPara }) {
   const h = hoje();
   const d = useMemo(() => {
-    const ab = (t) => fin.titulos.filter(x => x.tipo === t && x.status === "aberto");
+    const ab = (t) => (fin.titulosEf || []).filter(x => x.tipo === t);
     const rec = ab("receber"), pag = ab("pagar"), venc = (l) => l.filter(x => x.vencimento && x.vencimento < h), em30 = (l) => l.filter(x => x.vencimento && x.vencimento >= h && diasEntre(h, x.vencimento) <= 30);
     const cheques = (fin.cheques || []).filter(c => ["carteira", "depositado", "emitido"].includes(c.status));
     const serie = serieFluxo(fin, h, 30);
@@ -91,8 +91,8 @@ export function Duplicatas({ fin }) {
   const h = hoje(); const [tipo, setTipo] = useState("receber"); const [q, setQ] = useState(""); const [aberto, setAberto] = useState(new Set());
   const grupos = useMemo(() => {
     const m = new Map();
-    for (const x of fin.titulos) {
-      if (x.tipo !== tipo || x.status !== "aberto") continue;
+    for (const x of fin.titulosEf || []) {
+      if (x.tipo !== tipo) continue;
       const nome = (x.pessoa || "").trim() || "(sem nome)", g = m.get(nome) || { nome, itens: [], total: 0, venc: 0, avenc: 0, semdata: 0 };
       const v = Number(x.valor); g.itens.push(x); g.total += v;
       if (!x.vencimento) g.semdata += v; else if (x.vencimento < h) g.venc += v; else g.avenc += v; m.set(nome, g);

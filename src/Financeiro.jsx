@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Eye, EyeOff, Plus, Pencil, Trash2, FileText, Wallet, Landmark, PiggyBank, Banknote, ListOrdered } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
-import { mv, definirOculto, lerOculto, gravarOculto } from "./finPriv.js";
+import { mv, definirOculto, lerOculto, gravarOculto, expandirTitulos, nContas } from "./finPriv.js";
 import { Estilos, Kpi, Pill, Modal, parseMoney, fmtData, hoje, diasEntre, addMeses, buscarTudo } from "./rhLib.jsx";
 import { tituloSecao } from "./secoes.js";
 import { CampoPessoa, Pessoas, GastosFornecedor } from "./FinPessoas.jsx";
@@ -37,7 +37,7 @@ function useFin(perfil) {
         buscarTudo(() => supabase.from("fin_cheques").select("*").order("created_at", { ascending: false })),
         buscarTudo(() => supabase.from("fin_pessoas").select("*").order("nome")),
       ]);
-      setD({ contas, titulos, grupos, categorias, recorrencias, movimentos, cheques, pessoas, saldo: new Map(saldos.map(s => [s.conta_id, Number(s.saldo)])) }); setErro("");
+      const ex = expandirTitulos(titulos, cheques); setD({ contas, titulos, titulosEf: ex.ef, efPor: ex.por, grupos, categorias, recorrencias, movimentos, cheques, pessoas, saldo: new Map(saldos.map(s => [s.conta_id, Number(s.saldo)])) }); setErro("");
     } catch (e) { setErro(e.message || "Erro ao carregar."); }
   }, [perfil.papel]);
   useEffect(() => { carregar(); }, [carregar]);
@@ -83,7 +83,7 @@ function Visao({ fin, irPara }) {
   const ativas = fin.contas.filter(c => c.ativa), inativasComSaldo = fin.contas.filter(c => !c.ativa && Math.abs(fin.saldo.get(c.id) || 0) > 0.004);
   const mostradas = [...ativas, ...inativasComSaldo];
   const total = mostradas.reduce((s, c) => s + (fin.saldo.get(c.id) || 0), 0);
-  const ab = (t) => fin.titulos.filter(x => x.tipo === t && x.status === "aberto");
+  const ab = (t) => fin.titulosEf.filter(x => x.tipo === t);
   const pagar = ab("pagar"), receber = ab("receber");
   const venc = (l) => l.filter(x => x.vencimento < h);
   const prox = (l, n) => l.filter(x => x.vencimento >= h && diasEntre(h, x.vencimento) <= n).sort((a, b) => a.vencimento.localeCompare(b.vencimento));
@@ -105,10 +105,10 @@ function Visao({ fin, irPara }) {
         </div></>}
       <h3 style={{ margin: "14px 0 8px", fontSize: 15 }}>O que vem pela frente</h3>
       <div className="kpis">
-        <Kpi t="A pagar (em aberto)" v={mv(soma(pagar))} s={plural(pagar.length, "conta", "contas")} />
-        <Kpi t="Vencidas a pagar" v={mv(soma(venc(pagar)))} s={plural(venc(pagar).length, "conta", "contas")} c={venc(pagar).length ? "verm" : ""} />
-        <Kpi t="A receber (em aberto)" v={mv(soma(receber))} s={plural(receber.length, "conta", "contas")} />
-        <Kpi t="Atrasadas a receber" v={mv(soma(venc(receber)))} s={plural(venc(receber).length, "conta", "contas")} c={venc(receber).length ? "amar" : ""} />
+        <Kpi t="A pagar (em aberto)" v={mv(soma(pagar))} s={plural(nContas(pagar), "conta", "contas")} />
+        <Kpi t="Vencidas a pagar" v={mv(soma(venc(pagar)))} s={plural(nContas(venc(pagar)), "conta", "contas")} c={venc(pagar).length ? "verm" : ""} />
+        <Kpi t="A receber (em aberto)" v={mv(soma(receber))} s={plural(nContas(receber), "conta", "contas")} />
+        <Kpi t="Atrasadas a receber" v={mv(soma(venc(receber)))} s={plural(nContas(venc(receber)), "conta", "contas")} c={venc(receber).length ? "amar" : ""} />
         <Kpi t="Saldo previsto" v={mv(previsto)} s="saldo + a receber − a pagar" c={previsto < 0 ? "verm" : ""} />
       </div>
       <div className="g2" style={{ alignItems: "start" }}>
@@ -125,7 +125,7 @@ function Proximos({ titulo, lista, tipo, irPara }) {
       <h3 style={{ margin: "6px 0 8px", fontSize: 15 }}>{titulo}</h3>
       {lista.length === 0 ? <p className="muted">Nada nos próximos 7 dias.</p> : lista.slice(0, 6).map(x => (
         <div className="item" key={x.id} style={{ marginBottom: 6 }}>
-          <div><b>{x.descricao}</b><div className="muted">{x.vencimento === h ? "hoje" : fmtData(x.vencimento)}{x.pessoa ? ` · ${x.pessoa}` : ""}</div></div><b>{mv(x.valor)}</b>
+          <div><b>{x.descricao}{x.__cheque ? ` · cheque${x.__cheque.numero ? " nº " + x.__cheque.numero : ""}` : ""}</b><div className="muted">{x.vencimento === h ? "hoje" : fmtData(x.vencimento)}{x.pessoa ? ` · ${x.pessoa}` : ""}</div></div><b>{mv(x.valor)}</b>
         </div>))}
       {lista.length > 6 && <button className="btn sm" onClick={() => irPara && irPara(tipo)}>Ver todas ({lista.length})</button>}
     </div>
@@ -133,11 +133,11 @@ function Proximos({ titulo, lista, tipo, irPara }) {
 }
 
 // ---------- Contas a pagar / a receber ----------
-function situacao(x, tipo) {
-  const h = hoje();
+function situacao(x, tipo, dataEf) {
+  const h = hoje(), venc = dataEf !== undefined ? dataEf : x.vencimento;
   if (x.status === "pago") return { cls: "ok", txt: `${R[tipo].feito} em ${fmtData(x.data_baixa)}` };
-  if (!x.vencimento) return { cls: "sem", txt: "Sem data" };
-  const d = diasEntre(h, x.vencimento);
+  if (!venc) return { cls: "sem", txt: "Sem data" };
+  const d = diasEntre(h, venc);
   if (d < 0) return { cls: "falta", txt: `Vencida há ${plural(-d, "dia", "dias")}` };
   if (d === 0) return { cls: "amar", txt: "Vence hoje" };
   if (d <= 7) return { cls: "amar", txt: `Vence em ${plural(d, "dia", "dias")}` };
@@ -152,20 +152,25 @@ function Titulos({ fin, tipo, irPara }) {
   const [erro, setErro] = useState(""); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState("");
   const todas = useMemo(() => fin.titulos.filter(x => x.tipo === tipo), [fin.titulos, tipo]);
   const abertas = todas.filter(x => x.status === "aberto"), feitas = todas.filter(x => x.status === "pago");
+  // o que falta de cada conta aberta, por data (conta paga com cheque: um item por cheque em aberto)
+  const itensDe = (x) => (fin.efPor && fin.efPor.get(x.id)) || [{ data: x.vencimento || null, valor: Number(x.valor) }];
+  const itAb = abertas.flatMap(x => itensDe(x).map(i => ({ ...i, x })));
+  const proxDe = (x) => itensDe(x).find(i => i.data) || null;
+  const restante = (x) => itensDe(x).reduce((a, i) => a + i.valor, 0);
   const kpiMes = soma(feitas.filter(x => x.data_baixa.slice(0, 7) === mes), "valor_baixa");
   const FILTROS = [["abertas", "Em aberto"], ["vencidas", "Vencidas"], ["7", "Próximos 7 dias"], ["mes", "Vencem neste mês"], ["pagas", T.feitoPl], ["todas", "Todas"]];
   const lista = useMemo(() => {
     let l = todas;
-    if (filtro === "abertas") l = abertas; else if (filtro === "vencidas") l = abertas.filter(x => x.vencimento < h);
-    else if (filtro === "7") l = abertas.filter(x => x.vencimento >= h && diasEntre(h, x.vencimento) <= 7);
-    else if (filtro === "mes") l = abertas.filter(x => (x.vencimento || "").slice(0, 7) === mes); else if (filtro === "pagas") l = feitas;
+    if (filtro === "abertas") l = abertas; else if (filtro === "vencidas") l = abertas.filter(x => itensDe(x).some(i => i.data && i.data < h));
+    else if (filtro === "7") l = abertas.filter(x => itensDe(x).some(i => i.data && i.data >= h && diasEntre(h, i.data) <= 7));
+    else if (filtro === "mes") l = abertas.filter(x => itensDe(x).some(i => (i.data || "").slice(0, 7) === mes)); else if (filtro === "pagas") l = feitas;
     if (fcat.startsWith("g:")) { const ids = new Set(fin.categorias.filter(c => c.grupo_id === fcat.slice(2)).map(c => c.id)); l = l.filter(x => ids.has(x.categoria_id)); }
     else if (fcat.startsWith("c:")) l = l.filter(x => x.categoria_id === fcat.slice(2)); else if (fcat === "sem") l = l.filter(x => !x.categoria_id);
     const t = q.trim().toLowerCase();
     if (t) l = l.filter(x => [x.descricao, x.pessoa, nomeCat(x), x.observacao].some(s => (s || "").toLowerCase().includes(t)));
-    const V = (x) => x.vencimento || "9999-12-31";
+    const V = (x) => x.status === "aberto" ? ((proxDe(x) || {}).data || "9999-12-31") : (x.vencimento || "9999-12-31");
     return l.slice().sort((a, b) => filtro === "pagas" ? b.data_baixa.localeCompare(a.data_baixa) : filtro === "todas" ? V(b).localeCompare(V(a)) : V(a).localeCompare(V(b)));
-  }, [todas, filtro, q, fcat, fin.categorias]); // eslint-disable-line
+  }, [todas, filtro, q, fcat, fin.categorias, fin.efPor]); // eslint-disable-line
   const contasAtivas = fin.contas.filter(c => c.ativa);
 
   function novo() { setErro(""); setForm({ tipo, descricao: "", pessoa: "", pessoa_id: "", valor: "", vencimento: h, categoria_id: "", obs: "", modo: "uma", qtd: "2", cheque: false, chBanco: "", chPrimeiro: "", chQtd: "1", chItens: {} }); }
@@ -245,7 +250,7 @@ function Titulos({ fin, tipo, irPara }) {
     if (error) return setMsg(error.message); setMsg("Conta excluída."); fin.recarregar();
   }
 
-  const venc = abertas.filter(x => x.vencimento < h), prox7 = abertas.filter(x => x.vencimento >= h && diasEntre(h, x.vencimento) <= 7);
+  const venc = itAb.filter(i => i.data && i.data < h), prox7 = itAb.filter(i => i.data && i.data >= h && diasEntre(h, i.data) <= 7), nc = (l) => new Set(l.map(i => i.x.id)).size;
   const vForm = parseMoney(form?.valor || ""); const nForm = form && form.modo !== "uma" ? parseInt(form.qtd, 10) : 0;
   const previa = form && !form.id && nForm > 1 && vForm > 0 ? (form.modo === "parcelado" ? (() => { const c = Math.round(vForm * 100), b = Math.floor(c / nForm), u = c - b * (nForm - 1); return u === b ? `${nForm}× de ${mv(b / 100)}` : `${nForm - 1}× de ${mv(b / 100)} + 1× de ${mv(u / 100)}`; })() : `${nForm}× de ${mv(vForm)}, um por mês`) + `, a partir de ${fmtData(form.vencimento)}.` : "";
   const cb = baixa && fin.contas.find(c => c.id === baixa.conta_id); const vb = baixa ? parseMoney(baixa.valor || "") || 0 : 0;
@@ -254,9 +259,9 @@ function Titulos({ fin, tipo, irPara }) {
   return (
     <div>
       <div className="kpis">
-        <Kpi t={`${T.titulo.replace("Contas ", "")} em aberto`.replace(/^./, c => c.toUpperCase())} v={mv(soma(abertas))} s={plural(abertas.length, "conta", "contas")} />
-        <Kpi t="Vencidas" v={mv(soma(venc))} s={plural(venc.length, "conta", "contas")} c={venc.length ? (tipo === "pagar" ? "verm" : "amar") : ""} />
-        <Kpi t="Próximos 7 dias" v={mv(soma(prox7))} s={plural(prox7.length, "conta", "contas")} />
+        <Kpi t={`${T.titulo.replace("Contas ", "")} em aberto`.replace(/^./, c => c.toUpperCase())} v={mv(soma(itAb))} s={plural(abertas.length, "conta", "contas")} />
+        <Kpi t="Vencidas" v={mv(soma(venc))} s={plural(nc(venc), "conta", "contas")} c={venc.length ? (tipo === "pagar" ? "verm" : "amar") : ""} />
+        <Kpi t="Próximos 7 dias" v={mv(soma(prox7))} s={plural(nc(prox7), "conta", "contas")} />
         <Kpi t={`${T.feitoPl} neste mês`} v={mv(kpiMes)} c="verd" />
       </div>
       {msg && <div className="alerta" role="status" style={{ borderColor: "#16a34a", background: "#f0fdf4" }}><span>{msg}</span><button className="btn sm" onClick={() => setMsg("")}>Ok</button></div>}
@@ -270,11 +275,11 @@ function Titulos({ fin, tipo, irPara }) {
       </div>
       <div className="chips">{FILTROS.map(([k, n]) => <button key={k} className={filtro === k ? "on" : ""} onClick={() => setFiltro(k)}>{n}</button>)}</div>
       {lista.length === 0 && <p className="muted">{todas.length === 0 ? `Nenhuma ${tipo === "pagar" ? "conta a pagar" : "conta a receber"} lançada ainda.` : "Nenhuma conta neste filtro."}</p>}
-      {lista.map(x => { const s = situacao(x, tipo); return (
+      {lista.map(x => { const px = x.status === "aberto" ? proxDe(x) : null, comChq = x.status === "aberto" && itensDe(x).some(i => i.cheque), s = situacao(x, tipo, px ? px.data : undefined); return (
         <div className="item" key={x.id}>
           <div style={{ minWidth: 190, flex: 1 }}>
             <b>{x.descricao}</b>
-            <div className="muted">{x.vencimento ? `Vence ${fmtData(x.vencimento)}` : "Sem data de vencimento"}{x.pessoa ? ` · ${x.pessoa}` : ""}{nomeCat(x) ? ` · ${nomeCat(x)}` : ""}{x.recorrencia_id ? " · repete" : ""}{x.observacao ? ` · ${x.observacao}` : ""}</div>
+            <div className="muted">{comChq ? `Próximo vencimento: ${px ? fmtData(px.data) : "sem data"} · ${mv(px ? px.valor : 0)}${px && px.cheque ? ` (cheque${px.cheque.numero ? " nº " + px.cheque.numero : ""})` : ""}` : x.vencimento ? `Vence ${fmtData(x.vencimento)}` : "Sem data de vencimento"}{x.pessoa ? ` · ${x.pessoa}` : ""}{nomeCat(x) ? ` · ${nomeCat(x)}` : ""}{x.recorrencia_id ? " · repete" : ""}{x.observacao ? ` · ${x.observacao}` : ""}</div>
             {x.status === "aberto" && (() => {
               const todos = fin.cheques.filter(c => c.titulo_id === x.id && c.status !== "cancelado").sort((a, b) => (a.bom_para || "9999").localeCompare(b.bom_para || "9999") || (a.numero || "").localeCompare(b.numero || ""));
               if (!todos.length) return null;
@@ -296,14 +301,14 @@ function Titulos({ fin, tipo, irPara }) {
             {x.status === "pago" && <div className="muted">{mv(x.valor_baixa)} {tipo === "pagar" ? "saíram de" : "entraram em"} {fin.contas.find(c => c.id === x.conta_id)?.nome || "conta"}{x.forma ? ` · ${FORMAS[x.forma]}` : ""}{Number(x.valor_baixa) !== Number(x.valor) ? ` (valor da conta: ${mv(x.valor)})` : ""}</div>}
           </div>
           <div className="row" style={{ gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
-            <b style={{ fontSize: 16 }}>{mv(x.status === "pago" ? x.valor_baixa : x.valor)}</b>
+            <span style={{ textAlign: "right" }}><b style={{ fontSize: 16 }}>{mv(x.status === "pago" ? x.valor_baixa : comChq ? restante(x) : x.valor)}</b>{comChq && <div className="muted" style={{ fontSize: 12 }}>falta pagar</div>}</span>
             <Pill cls={s.cls}>{s.txt}</Pill>
-            {x.status === "aberto" ? <button className="btn sm primary" onClick={() => abrirBaixa(x)}>{T.acao}</button> : <button className="btn sm" onClick={() => estornar(x)}>Desfazer baixa</button>}
+            {x.status === "aberto" ? (comChq ? null : <button className="btn sm primary" onClick={() => abrirBaixa(x)}>{T.acao}</button>) : <button className="btn sm" onClick={() => estornar(x)}>Desfazer baixa</button>}
             <button className="btn sm" aria-label="Editar" onClick={() => editar(x)}><Pencil size={14} /></button>
             {x.status === "aberto" && <button className="btn sm" aria-label="Excluir" onClick={() => excluir(x)}><Trash2 size={14} /></button>}
           </div>
         </div>); })}
-      {lista.length > 0 && <p className="muted" style={{ textAlign: "right" }}>{plural(lista.length, "conta", "contas")} · total {mv(soma(lista, filtro === "pagas" ? "valor_baixa" : "valor"))}</p>}
+      {lista.length > 0 && <p className="muted" style={{ textAlign: "right" }}>{plural(lista.length, "conta", "contas")} · total {mv(lista.reduce((a, x) => a + (x.status === "pago" ? Number(x.valor_baixa) : restante(x)), 0))}</p>}
 
       {form && <Modal titulo={form.id ? "Editar conta" : T.novo} onClose={() => setForm(null)} onSubmit={salvar} erro={erro} busy={busy}>
         <label>Descrição<input value={form.descricao} onChange={e => setForm({ ...form, descricao: e.target.value })} placeholder={tipo === "pagar" ? "Ex.: Energia, aluguel, tecido..." : "Ex.: Pedido 123, serviço..."} autoFocus /></label>

@@ -30,7 +30,9 @@ export function useAvisos(perfil, versao, novidades) {
       }
       if (perfil.papel === "fornecedor") {
         const { data } = await supabase.from("fin_titulos").select("id,tipo,descricao,valor,vencimento").eq("status", "aberto").lte("vencimento", amanha).limit(500);
-        const g = (tp, f) => (data || []).filter(x => x.tipo === tp && f(x.vencimento)), soma = (l) => l.reduce((s, x) => s + Number(x.valor), 0);
+        const { data: lig } = await supabase.from("fin_cheques").select("titulo_id").in("status", ["emitido", "carteira", "depositado"]).not("titulo_id", "is", null).limit(1000);
+        const comCheque = new Set((lig || []).map(c => c.titulo_id)); // conta paga com cheque: quem avisa é o cheque, na data dele
+        const g = (tp, f) => (data || []).filter(x => !comCheque.has(x.id) && x.tipo === tp && f(x.vencimento)), soma = (l) => l.reduce((s, x) => s + Number(x.valor), 0);
         const det = (l) => l.slice(0, 4).map(x => `${x.descricao} (${brl(x.valor)})`).join(", ") + (l.length > 4 ? ` e mais ${l.length - 4}` : "");
         const add = (chave, nivel, titulo, l, sufixo) => l.length && out.push({ chave, tipo: "pagamento", nivel, titulo: `${titulo}: ${plural(l.length, "conta", "contas")} · ${brl(soma(l))}`, texto: det(l) + (sufixo || ""), quando: h, ir: { aba: "financeiro", secao: l[0].tipo === "pagar" ? "pagar" : "receber" } });
         add(`pg:atraso:${h}`, "urgente", "Contas a pagar atrasadas", g("pagar", v => v < h));
