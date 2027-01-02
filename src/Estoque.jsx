@@ -4,6 +4,10 @@ import { Printer, Star, Search, LayoutGrid, AlignJustify, List, Table2, X, Arrow
 import { supabase } from "./supabaseClient.js";
 import { verValores, moeda } from "./permissoes.js";
 
+const reNum = (n) => new RegExp(`(^|\\D)${String(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\D|$)`);
+const numBR = (n) => Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+const lerAbater = () => { try { return localStorage.getItem("gc_abater_comp") === "1"; } catch { return false; } };
+const gravarAbater = (v) => { try { localStorage.setItem("gc_abater_comp", v ? "1" : "0"); } catch { /* sem armazenamento */ } };
 const corTxt = (c) => c ? `Tecido ${c.numero}${c.nome ? " – " + c.nome : ""}` : "—";
 const fmtData = (s) => s ? s.split("-").reverse().join("/") : "";
 const hojeIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -75,7 +79,8 @@ export default function Estoque({ perfil, secao }) {
   const [sel, setSel] = useState(null);
   const [grupo, setGrupo] = useState(null); // "empresa|cadeira" aberto
   const [modo, setModo] = useState(null);
-  const vazio = { cadeira_id: "", cor_id: "", caixas: "", item_id: "", obs: "", etiquetas: true };
+  const vazio = { cadeira_id: "", cor_id: "", caixas: "", item_id: "", obs: "", etiquetas: true, abater: false, qtdMat: {}, semMat: {} };
+  const [comp, setComp] = useState(null);
   const [f, setF] = useState(vazio);
   const [erro, setErro] = useState("");
   const [imprimir, setImprimir] = useState(null);
@@ -180,19 +185,49 @@ export default function Estoque({ perfil, secao }) {
   const Pill = ({ l }) => <span className={"pill " + l.sit}>{textoSit(l)}</span>;
 
   function abrirForm(tipo, l) {
-    setF({ ...vazio, cadeira_id: l?.cadeira_id || "", cor_id: l?.cor_id || "" });
-    setModo(tipo); setErro("");
+    setF({ ...vazio, abater: tipo === "entrada" && lerAbater(), cadeira_id: l?.cadeira_id || "", cor_id: l?.cor_id || "" });
+    setModo(tipo); setErro(""); setComp(null);
   }
   const itensVinculo = itens.filter(i => i.cadeira_id === f.cadeira_id && i.cor_id === f.cor_id && i.caixas_recebidas < i.caixas
     && pedido(i.pedido_id) && !["entregue", "cancelado"].includes(pedido(i.pedido_id).status));
   const saldoForm = saldos.find(s => s.cadeira_id === f.cadeira_id && s.cor_id === f.cor_id)?.saldo || 0;
 
+  // composição (ficha técnica) do que foi usado nas caixas que estão entrando
+  useEffect(() => {
+    if (modo !== "entrada" || !f.abater || comp) return;
+    (async () => {
+      const rs = await Promise.all([supabase.from("fichas").select("*"), supabase.from("ficha_pecas").select("*"), supabase.from("ficha_peca_tecidos").select("*"), supabase.from("materias").select("*"), supabase.from("materia_saldo").select("*")]);
+      const e = rs.find(r => r.error); if (e) return setErro(e.error.message);
+      setComp({ fichas: rs[0].data, pecas: rs[1].data, tec: rs[2].data, materias: rs[3].data, saldos: rs[4].data });
+    })();
+  }, [modo, f.abater, comp]);
+  const nCx = parseInt(f.caixas, 10) || 0;
+  const abate = useMemo(() => {
+    if (modo !== "entrada" || !f.abater || !comp || !f.cadeira_id || !f.cor_id) return null;
+    const fi = comp.fichas.find(x => x.cadeira_id === f.cadeira_id); if (!fi) return { semFicha: true, linhas: [] };
+    const cor0 = cores.find(c => c.id === f.cor_id);
+    const linhas = comp.pecas.filter(p => p.ficha_id === fi.id).sort((a, b) => (a.numero || 0) - (b.numero || 0)).map(p => {
+      const ov = p.tipo === "tecido" ? comp.tec.find(x => x.peca_id === p.id && x.cor_id === f.cor_id) : null;
+      const porCx = Number(ov ? ov.quantidade : p.quantidade) || 0;
+      const materia = p.tipo === "tecido" ? (cor0 ? comp.materias.find(m => m.ativo && reNum(cor0.numero).test(m.nome)) : null) : (p.materia_id ? comp.materias.find(m => m.id === p.materia_id) : null);
+      const saldo = materia ? Number(comp.saldos.find(x => x.materia_id === materia.id)?.saldo || 0) : null;
+      const rotulo = p.tipo === "tecido" ? corTxt(cor0) : (materia?.nome || p.nome);
+      return { key: p.id, rotulo, un: materia?.unidade || p.unidade, porCx, materia, saldo };
+    });
+    return { semFicha: false, linhas };
+  }, [modo, f.abater, comp, f.cadeira_id, f.cor_id, cores]);
+  const qtdLinha = (l) => f.qtdMat[l.key] != null ? Number(String(f.qtdMat[l.key]).replace(",", ".")) || 0 : Math.round(l.porCx * nCx * 1000) / 1000;
+  const marcada = (l) => !!l.materia && (f.semMat[l.key] != null ? !f.semMat[l.key] : (l.saldo || 0) >= qtdLinha(l));
   async function salvar(e) {
     e.preventDefault();
     const n = parseInt(f.caixas, 10);
     if (!f.cadeira_id || !f.cor_id || !n || n < 1) return setErro("Escolha a cadeira, a cor e a quantidade de caixas.");
     setBusy(true);
-    const { data, error } = await supabase.rpc("movimentar_estoque", {
+    const usados = modo === "entrada" && f.abater && abate ? abate.linhas.filter(marcada).map(l => ({ materia_id: l.materia.id, qtd: qtdLinha(l) })).filter(x => x.qtd > 0) : [];
+    if (modo === "entrada") gravarAbater(f.abater);
+    const { data, error } = usados.length
+      ? await supabase.rpc("entrada_estoque_abatendo", { p_cadeira: f.cadeira_id, p_cor: f.cor_id, p_caixas: n, p_obs: f.obs, p_consumos: usados })
+      : await supabase.rpc("movimentar_estoque", {
       p_cadeira: f.cadeira_id, p_cor: f.cor_id, p_tipo: modo, p_caixas: n,
       p_item: modo === "saida" && f.item_id ? f.item_id : null, p_obs: f.obs, p_etiquetas: modo === "saida" && f.etiquetas
     });
@@ -423,6 +458,27 @@ export default function Estoque({ perfil, secao }) {
             </select>
           </label>
           <label>Caixas<input type="number" min="1" value={f.caixas} onChange={e => setF({ ...f, caixas: e.target.value })} /></label>
+          {modo === "entrada" && (
+            <div style={{ border: "1px solid #dbe3f5", borderRadius: 10, padding: 10, display: "grid", gap: 8, background: "#f7f9ff" }}>
+              <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <input type="checkbox" checked={f.abater} onChange={e => setF({ ...f, abater: e.target.checked })} />
+                <span><b>Abater do estoque de matéria-prima</b> o que foi usado (composição)</span>
+              </label>
+              {f.abater && !comp && <div className="muted">Carregando a composição...</div>}
+              {f.abater && comp && (!f.cadeira_id || !f.cor_id || !nCx) && <div className="muted" style={{ fontSize: 13 }}>Escolha o produto, o tecido e as caixas para ver o que vai ser abatido.</div>}
+              {abate && nCx > 0 && abate.semFicha && <div className="muted" style={{ fontSize: 13 }}>Este produto não tem composição cadastrada (Fichas técnicas). Nada será abatido.</div>}
+              {abate && nCx > 0 && !abate.semFicha && (
+                <div style={{ display: "grid", gap: 6 }}>
+                  {abate.linhas.map(l => { const ok = marcada(l), q = qtdLinha(l), falta = l.materia && (l.saldo || 0) < q; return (
+                    <div key={l.key} style={{ display: "grid", gridTemplateColumns: "auto 1fr 90px", gap: 8, alignItems: "center", opacity: l.materia ? 1 : .6 }}>
+                      <input type="checkbox" disabled={!l.materia} checked={ok} onChange={e => setF({ ...f, semMat: { ...f.semMat, [l.key]: !e.target.checked } })} aria-label={`Abater ${l.rotulo}`} />
+                      <div style={{ minWidth: 0 }}><div>{l.rotulo}</div>
+                        <div className="muted" style={{ fontSize: 12 }}>{l.materia ? `Em estoque: ${numBR(l.saldo)} ${l.un}${falta ? " — não tem o suficiente" : ""}` : "Sem item no estoque de matéria-prima (ligue na ficha técnica)"}</div></div>
+                      <input inputMode="decimal" disabled={!l.materia} value={f.qtdMat[l.key] != null ? f.qtdMat[l.key] : String(q).replace(".", ",")} onChange={e => setF({ ...f, qtdMat: { ...f.qtdMat, [l.key]: e.target.value } })} style={{ textAlign: "right" }} aria-label={`Quantidade de ${l.rotulo}`} />
+                    </div>); })}
+                  <div className="muted" style={{ fontSize: 13 }}>A quantidade vem da ficha técnica × caixas e pode ser corrigida. Se desfazer a entrada, o material volta ao estoque.</div>
+                </div>)}
+            </div>)}
           {modo === "saida" && f.cadeira_id && f.cor_id && <div className="muted">Em estoque: {saldoForm} caixas</div>}
           {modo === "saida" && (
             <>
