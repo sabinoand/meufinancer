@@ -23,8 +23,9 @@ import { SECOES } from "./secoes.js";
 import { MODULOS, TODOS, definirVerValores, moduloLiberado } from "./permissoes.js";
 import { LegalModal, RodapeLegal, AceiteModal, MinhaConta, PedidosPrivacidade, TERMOS_VERSAO } from "./Legal.jsx";
 
-const VERSION = "0.59.0";
+const VERSION = "0.60.0";
 const NOVIDADES = [
+  "Financeiro: campo de valor com calculadora — digite 120 + 80 + 35,50 (ou toque no +) e o total aparece na hora. Vale para saída/entrada avulsa, transferência, nova conta e baixa.",
   "Estoque: ao dar entrada em caixas prontas, dá para abater da matéria-prima o que foi usado (pela composição da ficha técnica).",
   "Contas a pagar: marque “Vou pagar com cheque”, diga quantos cheques são e cadastre todos de uma vez (uma conta pode ter vários cheques).",
   "Estoque (Detalhada): uma linha por cadeira e tecido, tudo de uma vez, com total no fim.",

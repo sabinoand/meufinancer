@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import ValorCalc from "./ValorCalc.jsx";
 import { Eye, EyeOff, Plus, Pencil, Trash2, FileText, Wallet, Landmark, PiggyBank, Banknote, ListOrdered } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
 import { mv, definirOculto, lerOculto, gravarOculto, expandirTitulos, nContas } from "./finPriv.js";
@@ -346,7 +347,7 @@ function Titulos({ fin, tipo, irPara }) {
         <label>Descrição<input value={form.descricao} onChange={e => setForm({ ...form, descricao: e.target.value })} placeholder={tipo === "pagar" ? "Ex.: Energia, aluguel, tecido..." : "Ex.: Pedido 123, serviço..."} autoFocus /></label>
         <CampoPessoa fin={fin} tipo={tipo} value={form.pessoa_id} onChange={v => setForm({ ...form, ...v })} />
         <div className="g2">
-          <label>Valor (R$){form.pago && <span className="muted"> — para mudar, desfaça a baixa</span>}<input inputMode="decimal" value={form.valor} disabled={form.pago} onChange={e => setForm({ ...form, valor: e.target.value })} /></label>
+          <label>Valor (R$){form.pago && <span className="muted"> — para mudar, desfaça a baixa</span>}<ValorCalc value={form.valor} disabled={form.pago} onChange={v => setForm({ ...form, valor: v })} /></label>
           <label>{form.id || form.modo === "uma" ? "Vencimento (pode ficar em branco)" : "Primeiro vencimento"}<input type="date" value={form.vencimento} onChange={e => setForm({ ...form, vencimento: e.target.value })} /></label>
         </div>
         {!form.id && <div className="g2">
@@ -395,7 +396,7 @@ function Titulos({ fin, tipo, irPara }) {
         <label>{tipo === "pagar" ? "Saiu de qual conta?" : "Entrou em qual conta?"}
           <select value={baixa.conta_id} onChange={e => setBaixa({ ...baixa, conta_id: e.target.value })}>{contasAtivas.map(c => <option key={c.id} value={c.id}>{c.nome} — saldo {mv(fin.saldo.get(c.id) || 0)}</option>)}</select></label>
         <div className="g2">
-          <label>{tipo === "pagar" ? "Valor pago (R$)" : "Valor recebido (R$)"}<input inputMode="decimal" value={baixa.valor} onChange={e => setBaixa({ ...baixa, valor: e.target.value })} autoFocus /></label>
+          <label>{tipo === "pagar" ? "Valor pago (R$)" : "Valor recebido (R$)"}<ValorCalc value={baixa.valor} onChange={v => setBaixa({ ...baixa, valor: v })} autoFocus /></label>
           <label>Data<input type="date" value={baixa.data} onChange={e => setBaixa({ ...baixa, data: e.target.value })} /></label>
         </div>
         {vb > 0 && cb && <div style={{ background: saldoApos < 0 ? "#fef2f2" : "#f7f9ff", borderRadius: 8, padding: 10, fontSize: 14 }}>

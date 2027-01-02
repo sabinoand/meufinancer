@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import ValorCalc from "./ValorCalc.jsx";
 import { Plus, Trash2, ArrowRightLeft, Download, Printer, FileSpreadsheet, Check } from "lucide-react";
 import { supabase } from "./supabaseClient.js";
 import { Kpi, Modal, parseMoney, fmtData, hoje, diasEntre, addDias } from "./rhLib.jsx";
@@ -73,14 +74,14 @@ export function Movimentacoes({ fin }) {
       {tr && <Modal titulo="Transferir entre contas" onClose={() => setTr(null)} onSubmit={salvarTransf} erro={erro} busy={busy} salvar="Transferir">
         <label>Sai de<select value={tr.origem} onChange={e => setTr({ ...tr, origem: e.target.value })}>{ativas.map(c => <option key={c.id} value={c.id}>{c.nome} — saldo {mv(fin.saldo.get(c.id) || 0)}</option>)}</select></label>
         <label>Vai para<select value={tr.destino} onChange={e => setTr({ ...tr, destino: e.target.value })}>{ativas.map(c => <option key={c.id} value={c.id}>{c.nome} — saldo {mv(fin.saldo.get(c.id) || 0)}</option>)}</select></label>
-        <div className="g2"><label>Valor (R$)<input inputMode="decimal" value={tr.valor} onChange={e => setTr({ ...tr, valor: e.target.value })} autoFocus /></label><label>Data<input type="date" value={tr.data} onChange={e => setTr({ ...tr, data: e.target.value })} /></label></div>
+        <div className="g2"><label>Valor (R$)<ValorCalc value={tr.valor} onChange={v => setTr({ ...tr, valor: v })} autoFocus /></label><label>Data<input type="date" value={tr.data} onChange={e => setTr({ ...tr, data: e.target.value })} /></label></div>
         <label>Observação (opcional)<input value={tr.obs} maxLength={100} onChange={e => setTr({ ...tr, obs: e.target.value })} /></label>
         {vt > 0 && sOri && sDes && sOri.id !== sDes.id && <div style={{ background: "#f7f9ff", borderRadius: 8, padding: 10, fontSize: 14 }}>
           <b>{sOri.nome}</b>: {mv(fin.saldo.get(sOri.id) || 0)} → <b>{mv((fin.saldo.get(sOri.id) || 0) - vt)}</b><br /><b>{sDes.nome}</b>: {mv(fin.saldo.get(sDes.id) || 0)} → <b>{mv((fin.saldo.get(sDes.id) || 0) + vt)}</b></div>}
       </Modal>}
       {av && <Modal titulo={av.tipo === "saida" ? "Saída avulsa" : "Entrada avulsa"} onClose={() => setAv(null)} onSubmit={salvarAvulso} erro={erro} busy={busy}>
         <label>Descrição<input value={av.desc} maxLength={120} onChange={e => setAv({ ...av, desc: e.target.value })} placeholder={av.tipo === "saida" ? "Ex.: Lanche da equipe, taxa do banco" : "Ex.: Venda no balcão"} autoFocus /></label>
-        <div className="g2"><label>Valor (R$)<input inputMode="decimal" value={av.valor} onChange={e => setAv({ ...av, valor: e.target.value })} /></label><label>Data<input type="date" value={av.data} onChange={e => setAv({ ...av, data: e.target.value })} /></label></div>
+        <div className="g2"><label>Valor (R$)<ValorCalc value={av.valor} onChange={v => setAv({ ...av, valor: v })} /></label><label>Data<input type="date" value={av.data} onChange={e => setAv({ ...av, data: e.target.value })} /></label></div>
         <label>{av.tipo === "saida" ? "Saiu de qual conta?" : "Entrou em qual conta?"}<select value={av.conta} onChange={e => setAv({ ...av, conta: e.target.value })}>{ativas.map(c => <option key={c.id} value={c.id}>{c.nome} — saldo {mv(fin.saldo.get(c.id) || 0)}</option>)}</select></label>
         <div className="g2"><label>Forma<select value={av.forma} onChange={e => setAv({ ...av, forma: e.target.value })}><option value="">Não informada</option>{Object.entries(FORMAS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
           </div>
